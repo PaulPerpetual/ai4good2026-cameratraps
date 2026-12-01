@@ -2,7 +2,7 @@
 
 Frozen-feature experiments on iWildCam (`official_ood`), training and validation cameras only.
 The test cameras are not used by anything in this folder. Deck: "Experiment 4"; team doc:
-Approaches 2 to 8.
+Approaches 2 to 9.
 
 ## What is here
 
@@ -15,6 +15,8 @@ Approaches 2 to 8.
 | `gap_decompose.py` | the camera's own bursts vs other cameras' bursts of the same species, at equal class mass (Approach 6) |
 | `gap_budget.py`, `local_analysis.py` | up to k labelled bursts per new camera; what the local benefit goes along with (Approach 7) |
 | `gap_select.py`, `posthoc11.py` | which bursts to label: random, spread out, most uncertain (Approach 8) |
+| `val_select.py`, `run_val_select.sh` | pre-specified re-check of the label-selection lead on the validation cameras |
+| `gap_anatomy.py` | where the remaining new-camera gap of the best model comes from (Approach 9; CPU, saved predictions) |
 | `run_*.sh` | the exact launchers used on vinzant |
 | `APPROVALS.md` | every run: scope, pre-registered rules, reviews and all reported numbers |
 | `tests/` | local checks on synthetic features |
@@ -32,8 +34,12 @@ caches are on vinzant too: `users/shayan/pilot_a/features/` (ViT-B, BioCLIP impo
 - At equal species counts, a camera's own earlier bursts (at least a day before its test bursts) are still worth
   5.8 points (95% interval 1.3 to 8.5) for DINOv2 ViT-L.
 - Up to 8 labelled bursts per new camera add 1.5 points with crop features (0.1 to 3.1, inconclusive against a 2-point rule).
-- Choosing which bursts to label: spread out vs random +1.0 (inconclusive). Exploratory and fragile: the single most
-  uncertain burst per camera +3.6 over random with crops, mostly from two rare species; needs replication.
+- Choosing which bursts to label: spread out vs random +1.0 (inconclusive). The single most uncertain burst per camera
+  looked better on training cameras (+3.6), but a pre-specified re-check on the validation cameras did not reproduce it
+  (+0.2, 95% interval -0.6 to +1.7), so it is not recommended.
+- Remaining gap of the best model (DINOv2 ViT-L crops, 5.3 points): species with fewer than 50 training bursts make up
+  about three quarters of it; 20 of 196 cameras give nearly all of the accuracy gained from seeing a camera; a hard
+  species filter from a camera's first labels would block about 5,500 correct predictions to fix about 1,200 wrong ones.
 
 ## Running
 
