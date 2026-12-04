@@ -1,4 +1,4 @@
-"""Can the classifier's confidence be trusted, and can it decide which photos a human checks?
+"""Can the classifier's confidence be trusted as a confidence score?
 
     python calibration.py --backbone dinov2l          # step 2: camera-aware classifier on crops
 
@@ -10,7 +10,9 @@ predicted, only how sure the model says it is. Reported before and after, per ph
 burst:
     ECE   expected calibration error: average gap between confidence and actual accuracy
     NLL   average -log(probability of the true species)
-and how the macro F1 of the photos kept rises when the least confident ones go to a human.
+and how the macro F1 of the photos kept changes when the least confident are left out.
+Per burst means our standard per-burst score: every photo gets its burst's voted species and
+everything is computed over photos.
 """
 import argparse
 import json
@@ -22,7 +24,7 @@ from scipy.optimize import minimize_scalar
 import exp3_path  # noqa: F401
 import plots
 from common import RESULTS, classifier, settings, training_statistics
-from metrics import macro_f1
+from metrics import burst_vote, macro_f1
 
 N_BINS = 15
 KEPT_SHARES = (1.0, 0.95, 0.9, 0.8, 0.7, 0.6, 0.5)
@@ -40,7 +42,7 @@ def main():
         val_scores, val = model.scores(setting.val.features), setting.val
         temperatures = {
             "per_photo": fit_temperature(lambda t: negative_log_likelihood(probabilities(val_scores, t), val.species)),
-            "per_burst": fit_temperature(lambda t: negative_log_likelihood(*per_burst(probabilities(val_scores, t), val))),
+            "per_burst": fit_temperature(lambda t: negative_log_likelihood(per_burst(probabilities(val_scores, t), val)[0], val.species)),
         }
         report[setting.name] = {
             "temperatures": temperatures,
@@ -80,18 +82,26 @@ def fit_temperature(loss) -> float:
 def evaluate(scores, photos, temperatures) -> dict:
     raw = probabilities(scores, 1.0)
     photo_p = probabilities(scores, temperatures["per_photo"])
-    burst_p, burst_true = per_burst(probabilities(scores, temperatures["per_burst"]), photos)
+    raw_burst_p, voted = per_burst(raw, photos)
+    burst_p, _ = per_burst(probabilities(scores, temperatures["per_burst"]), photos)
+    true = photos.species
     return {
-        "raw": {"per_photo": calibration(raw, photos.species), "per_burst": calibration(*per_burst(raw, photos))},
-        "calibrated": {"per_photo": calibration(photo_p, photos.species), "per_burst": calibration(burst_p, burst_true)},
-        "coverage_per_photo": coverage(photo_p, photos.species),
-        "coverage_per_burst": coverage(burst_p, burst_true),
+        "raw": {"per_photo": calibration(raw, true), "per_burst": calibration(raw_burst_p, true, voted)},
+        "calibrated": {"per_photo": calibration(photo_p, true), "per_burst": calibration(burst_p, true, voted)},
+        "macro_f1": {"per_photo": macro_f1(true, photo_p.argmax(1)), "per_burst": macro_f1(true, voted)},
+        "coverage_per_photo": coverage(photo_p, true),
+        "coverage_per_burst": coverage(burst_p, true, voted),
     }
 
 
 def per_burst(p, photos):
-    """One probability vector per burst: the photos' probabilities averaged, each weighted by
-    MegaDetector's confidence (equally if it found nothing in the whole burst)."""
+    """Every photo gets its burst's answer, exactly as in our standard per-burst score: the
+    species the burst votes for (metrics.burst_vote). Scores are then computed over photos,
+    as everywhere else.
+
+    The burst's probabilities are the photos' probabilities averaged, each weighted by
+    MegaDetector's confidence (equally if it found nothing in the whole burst), the same
+    weights the vote uses. Returns them per photo, and the voted species per photo."""
     burst_index, _ = pd.factorize(photos.bursts)
     weight = photos.detector_confidence
     total = np.bincount(burst_index, weights=weight)
@@ -99,13 +109,15 @@ def per_burst(p, photos):
     summed = np.zeros((burst_index.max() + 1, p.shape[1]))
     np.add.at(summed, burst_index, p * weight[:, None])
     burst_p = summed / summed.sum(1, keepdims=True)
-    burst_true = np.zeros(len(burst_p), dtype=int)
-    burst_true[burst_index] = photos.species
-    return burst_p, burst_true
+    voted = burst_vote(p.argmax(1), photos.bursts, photos.detector_confidence)
+    return burst_p[burst_index], voted
 
 
-def calibration(p, true) -> dict:
-    confidence, predicted = p.max(1), p.argmax(1)
+def calibration(p, true, predicted=None) -> dict:
+    """predicted: the answer being judged (default: the most probable species). Its confidence
+    is the probability given to that answer."""
+    predicted = p.argmax(1) if predicted is None else predicted
+    confidence = p[np.arange(len(p)), predicted]
     correct = predicted == true
     edges = np.linspace(0, 1, N_BINS + 1)
     which = np.clip(np.digitize(confidence, edges) - 1, 0, N_BINS - 1)
@@ -120,9 +132,11 @@ def calibration(p, true) -> dict:
             "mean_confidence": float(confidence.mean()), "bins": bins}
 
 
-def coverage(p, true) -> list:
-    """Keep only the most confident share of photos (or bursts); the rest go to a human."""
-    confidence, predicted = p.max(1), p.argmax(1)
+def coverage(p, true, predicted=None) -> list:
+    """Keep only the most confident share of photos and score those. Per burst, all photos of a
+    burst share one confidence, so whole bursts are kept or dropped together."""
+    predicted = p.argmax(1) if predicted is None else predicted
+    confidence = p[np.arange(len(p)), predicted]
     rows = []
     for share in KEPT_SHARES:
         threshold = np.quantile(confidence, 1 - share) if share < 1 else 0.0

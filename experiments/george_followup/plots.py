@@ -37,7 +37,7 @@ def reliability_and_coverage(report: dict, title: str, path):
         ax.plot([c["kept"] for c in curve], [c["macro_f1"] for c in curve], marker="o", markersize=5,
                 color=colour, label=setting.upper())
     ax.invert_xaxis()
-    ax.set(title="Least confident photos to a human", xlabel="share of photos kept",
+    ax.set(title="Leaving out the least confident photos", xlabel="share of photos kept",
            ylabel="macro F1 of photos kept")
     ax.legend(loc="lower right")
     fig.suptitle(title, color=INK)

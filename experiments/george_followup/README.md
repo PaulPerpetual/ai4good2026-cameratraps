@@ -10,10 +10,12 @@ and no backbone was trained on iWildCam.
 
 ## 1. Calibration — `calibration.py`
 
-Can the classifier's confidence be trusted, and can it decide which photos a human checks?
+Can the classifier's confidence be trusted as a confidence score?
 The step-2 classifier's scores become probabilities with a temperature fitted on validation
 (photos and bursts each get their own). Reports ECE and NLL before and after, per photo and
-per burst, and the macro F1 of the photos kept when the least confident go to a human.
+per burst, and the macro F1 of the photos kept when the least confident are left out.
+Per burst is our standard per-burst score everywhere: every photo gets its burst's voted
+species, and everything is computed over photos.
 
 ## 2. Rare species — `long_tail.py`
 
@@ -44,6 +46,15 @@ Raspberry-Pi-class computer; only the comparison between models is meaningful.
 MegaDetector runs in its own environment (`users/george/.venv-megadetector`, PytorchWildlife
 1.3.1). Note for the report: MegaDetector was trained on public camera-trap collections that
 probably include WCS photos, iWildCam's source; this applies to the detector the whole team uses.
+
+## 5. Is the classifier the bottleneck? — `heads.py`
+
+Four classifiers on the same frozen crop features (camera-aware LDA, logistic regression,
+a one-hidden-layer network, nearest neighbours), for DINOv2-L and ResNet-50. Each one's
+settings are chosen by per-photo macro F1 on the 5 camera-wise folds of the training cameras
+(`camera_folds.csv`, a copy of the team's `data/camera_folds.csv`); the chosen setting is then
+scored on the official validation cameras. The test cameras are not read. The LDA is best
+for DINOv2-L; for ResNet-50 the network is close.
 
 ## Helpers
 
