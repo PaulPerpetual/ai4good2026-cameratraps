@@ -1,6 +1,6 @@
 # Consolidated pipeline run. See PROTOCOL.md; run with:
 #   uv run python -m iwildcam.pipeline configs/pipeline/dinov2l_lda_cam.yaml
-name: dinov2l_lda_cam
+name: dinov2l_lda_cam_top3
 backbone: dinov2l          # dinov2l | bioclip2 (iwildcam/backbones.py)
 view: crop              # MegaDetector v5a crop (protocol)
 head: lda_cam           # lda | lda_cam

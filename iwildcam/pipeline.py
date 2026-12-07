@@ -30,6 +30,7 @@ import yaml
 
 from iwildcam import ledger, lda, metrics, store
 from iwildcam.crops import detector_confidence
+from iwildcam.multibox import prediction_features
 from iwildcam.folds import fold_of
 from iwildcam.protocol import N_CV_FOLDS, REPO
 
@@ -56,8 +57,10 @@ def labelled(backbone: str, view: str):
                      detector_confidence(rows.file_name))
 
 
-def cross_validate(x, y, cam, burst, conf, train, grid) -> dict:
+def cross_validate(x, y, cam, burst, conf, train, grid, inference_x=None) -> dict:
     """Mean per-image and per-burst macro F1 over the camera-wise folds, for every setting."""
+    if inference_x is None:
+        inference_x = x
     fold = fold_of(cam)
     settings = list(itertools.product(grid["shrinkage"], grid["camera_weight"]))
     scores = {s: [] for s in settings}
@@ -65,7 +68,7 @@ def cross_validate(x, y, cam, burst, conf, train, grid) -> dict:
         fit, held = train & (fold != f), train & (fold == f)
         stats = lda.statistics(x[fit], y[fit], cam[fit], burst[fit])
         for s, w in settings:
-            pred = lda.classifier(stats, s, w).predict(x[held])
+            pred = lda.classifier(stats, s, w).predict(inference_x[held])
             scores[(s, w)].append(metrics.score(y[held], pred, burst[held], conf[held]))
         print(f"  fold {f + 1}/{N_CV_FOLDS}", flush=True)
     return {s: {k: float(np.mean([r[k] for r in v])) for k in ("per_image", "per_burst")} for s, v in scores.items()}
@@ -85,13 +88,14 @@ def select(config_path: Path) -> dict:
     train = (rows.official_ood == "train").to_numpy()
     val = (rows.official_ood == "val").to_numpy()
 
-    table = cross_validate(x, y, cam, burst, conf, train, config["grid"])
+    inference_x = prediction_features(config["backbone"], config["view"], "trainval", rows, x)
+    table = cross_validate(x, y, cam, burst, conf, train, config["grid"], inference_x)
     for (s, w), r in sorted(table.items(), key=lambda kv: -kv[1]["per_image"])[:5]:
         print(f"  shrinkage {s:<5} camera_weight {w:<3} CV {r['per_image']:.4f} · {r['per_burst']:.4f}")
     shrinkage, camera_weight = max(table, key=lambda s: table[s]["per_image"])
 
     classifier = lda.fit(x[train], y[train], cam[train], burst[train], shrinkage, camera_weight)
-    val_scores = with_intervals(y[val], classifier.predict(x[val]), cam[val], burst[val], conf[val])
+    val_scores = with_intervals(y[val], classifier.predict(inference_x[val]), cam[val], burst[val], conf[val])
     final = {"name": config["name"], "backbone": config["backbone"], "view": config["view"],
              "head": config["head"], "shrinkage": shrinkage, "camera_weight": camera_weight,
              "fit_on": "official_ood train cameras",
@@ -99,6 +103,8 @@ def select(config_path: Path) -> dict:
              "cv": table[(shrinkage, camera_weight)],
              "official_val": {k: val_scores[k] for k in ("per_image", "per_burst")},
              "official_val_ci95": {k: [v["low"], v["high"]] for k, v in val_scores["ci95"].items()}}
+    if config["view"] == "crop":
+        final["crop_prediction"] = "top3_detector_weighted"
     out = REPO / "configs" / "final" / f"{config['name']}.json"
     if out.exists() and json.loads(out.read_text()) != final and ledger.entries():
         if any(e["config_hash"] == ledger.config_hash(out) for e in ledger.entries()):
@@ -121,12 +127,17 @@ def test(config_path: Path) -> dict:
     train = (rows.official_ood == "train").to_numpy()
     val = (rows.official_ood == "val").to_numpy()
     classifier = lda.fit(x[train], y[train], cam[train], burst[train], final["shrinkage"], final["camera_weight"])
-    check = metrics.score(y[val], classifier.predict(x[val]), burst[val], conf[val])
+    # Older frozen configurations reproduce the historical best-box evaluation.
+    multibox = final.get("crop_prediction") == "top3_detector_weighted"
+    inference_x = prediction_features(final["backbone"], final["view"], "trainval", rows, x) if multibox else x
+    check = metrics.score(y[val], classifier.predict(inference_x[val]), burst[val], conf[val])
     for k, v in final["official_val"].items():
         if abs(check[k] - v) > 5e-4:
             raise SystemExit(f"official val {k} {check[k]:.4f} != {v:.4f} in {final_path.name}: test not scored")
 
     test_rows, test_x = ledger.load_test(final["backbone"], final_path, final["view"])
+    if multibox:
+        test_x = prediction_features(final["backbone"], final["view"], "test", test_rows, test_x)
     ty, tcam, tburst, tconf = (test_rows.y.to_numpy().astype(int), test_rows.location.to_numpy(),
                                test_rows.burst_id.to_numpy(), detector_confidence(test_rows.file_name))
     scores = with_intervals(ty, classifier.predict(test_x), tcam, tburst, tconf)

@@ -1,7 +1,7 @@
 > **Team branch `consolidated`.** One pipeline, one protocol: see [PROTOCOL.md](PROTOCOL.md).
 >
-> - **Consolidated pipeline** (`iwildcam/pipeline.py`, one YAML per run): MegaDetector v5a crop →
->   frozen DINOv2-L or BioCLIP 2 → shared feature store → camera-aware LDA → detector-weighted
+> - **Consolidated pipeline** (`iwildcam/pipeline.py`, one YAML per run): up to three MegaDetector v5a animal crops →
+>   frozen DINOv2-L or BioCLIP 2 → confidence-weighted frame features → camera-aware LDA → detector-weighted
 >   burst vote → macro F1 on camera-wise CV folds, official val, and test once (logged).
 >   `uv run python -m iwildcam.pipeline configs/pipeline/dinov2l_lda_cam.yaml`
 > - **Separate experiments** (`experiments/<person_topic>/`): each person's work as it was, not yet

@@ -16,9 +16,18 @@ at the bottom.
 
 ## 2. Input: the animal crop
 
-Most confident MegaDetector **v5a** animal box with confidence ≥ 0.2, made square in pixels,
+Training uses the most confident MegaDetector **v5a** animal box with confidence ≥ 0.2, made square in pixels,
 15% padding per side, shifted to stay inside the frame, cut from the original. Below 0.2 or
 no box: the whole frame. (`iwildcam/crops.py`; boxes: Pia's v5a run.)
+
+At prediction time the standard pipeline combines up to three qualifying animal crops.
+Detector confidence weights each crop's species scores. With linear LDA heads,
+scoring the weighted mean of the features gives the same weighted mean score.
+One frame still contributes one species prediction to the burst vote. Zero qualifying
+boxes use the whole frame. The first run needs originals and a CUDA backbone to
+extract missing additional crops. Later runs reuse them from the feature store.
+Training always uses the original best-box features. Historical frozen runs retain
+their recorded best-box protocol.
 
 Why: cropping is the single largest gain we measured that is not a backbone change. Pia,
 ResNet-50 end to end: whole frame 0.418 → crop 0.503 (test, 3 seeds). Shayan: the cost of an
@@ -187,3 +196,5 @@ Open:
   consolidated and what stays a separate experiment.
 - 2026-11-22: first version (Paul). Selection by per-image CV macro F1 (decided over per burst,
   which for DINOv2-L would pick shrinkage 0.3 / camera weight 16 instead of 0.01 / 2).
+
+- 2026-12-06: Standard crop inference pools the three highest-confidence qualifying animal boxes.

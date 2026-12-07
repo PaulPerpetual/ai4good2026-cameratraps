@@ -18,16 +18,20 @@ from iwildcam.protocol import CROP_PADDING, DETECTIONS, MIN_DETECTION_CONFIDENCE
 
 
 @lru_cache(maxsize=1)
-def best_animal_boxes() -> dict:
-    """file name -> (confidence, x, y, width, height) of its most confident animal box,
-    in fractions of the frame."""
-    best = {}
+def ranked_animal_boxes() -> dict:
+    """Up to three animal boxes per file, highest detector confidence first."""
+    ranked = {}
     for photo in json.loads(DETECTIONS.read_text())["images"]:
         animals = [d for d in photo.get("detections") or [] if d["category"] == "1"]
         if animals:
-            top = max(animals, key=lambda d: d["conf"])
-            best[photo["file"]] = (top["conf"], *top["bbox"])
-    return best
+            top = sorted(animals, key=lambda d: -d["conf"])[:3]
+            ranked[photo["file"]] = [(d["conf"], *d["bbox"]) for d in top]
+    return ranked
+
+
+@lru_cache(maxsize=1)
+def best_animal_boxes() -> dict:
+    return {name: boxes[0] for name, boxes in ranked_animal_boxes().items()}
 
 
 def detector_confidence(file_names) -> np.ndarray:
