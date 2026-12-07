@@ -20,7 +20,7 @@ Training uses the most confident MegaDetector **v5a** animal box with confidence
 15% padding per side, shifted to stay inside the frame, cut from the original. Below 0.2 or
 no box: the whole frame. (`iwildcam/crops.py`; boxes: Pia's v5a run.)
 
-At prediction time the standard pipeline combines up to three qualifying animal crops.
+At prediction time the standard pipeline combines the top k qualifying animal crops. The standard limit is `TOP_K_CROPS = 3` in `iwildcam/protocol.py`.
 Detector confidence weights each crop's species scores. With linear LDA heads,
 scoring the weighted mean of the features gives the same weighted mean score.
 One frame still contributes one species prediction to the burst vote. Zero qualifying

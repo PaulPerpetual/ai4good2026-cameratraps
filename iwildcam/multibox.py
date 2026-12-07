@@ -12,18 +12,20 @@ from PIL import Image
 from iwildcam import store
 from iwildcam.backbones import REGISTRY
 from iwildcam.crops import square_box, ranked_animal_boxes
-from iwildcam.protocol import MIN_DETECTION_CONFIDENCE, ORIGINALS
+from iwildcam.protocol import MIN_DETECTION_CONFIDENCE, ORIGINALS, TOP_K_CROPS
 
 
-def prediction_features(backbone, view, cameras, rows, primary):
+def prediction_features(backbone, view, cameras, rows, primary, k=TOP_K_CROPS):
     """A weighted feature mean gives the weighted mean of affine LDA scores."""
-    if view != "crop":
+    if type(k) is not int or k < 1:
+        raise ValueError("crop limit k must be a positive integer")
+    if view != "crop" or k == 1:
         return primary
     ranked = ranked_animal_boxes()
     records = []
     pooled = primary.copy()
     for i, name in enumerate(rows.file_name):
-        boxes = [box for box in ranked.get(name, ()) if box[0] >= MIN_DETECTION_CONFIDENCE]
+        boxes = [box for box in ranked.get(name, ())[:k] if box[0] >= MIN_DETECTION_CONFIDENCE]
         if len(boxes) < 2:
             continue
         total = sum(box[0] for box in boxes)

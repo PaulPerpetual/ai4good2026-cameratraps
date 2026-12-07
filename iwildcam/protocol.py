@@ -32,6 +32,7 @@ CV_SEED = 0
 # ---------------------------------------------------------------------------------------
 DETECTOR = "md5a"
 DETECTIONS = GROUP / "pdelap-background-20261018" / "data" / "md-v5a.json"
+TOP_K_CROPS = 3
 MIN_DETECTION_CONFIDENCE = 0.2
 CROP_PADDING = 0.15
 CROP_RULE = ("most confident MegaDetector v5a animal box if conf >= 0.2, squared in pixels, "

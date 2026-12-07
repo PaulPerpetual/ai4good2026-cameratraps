@@ -19,12 +19,12 @@ from iwildcam.protocol import CROP_PADDING, DETECTIONS, MIN_DETECTION_CONFIDENCE
 
 @lru_cache(maxsize=1)
 def ranked_animal_boxes() -> dict:
-    """Up to three animal boxes per file, highest detector confidence first."""
+    """Animal boxes per file, highest detector confidence first."""
     ranked = {}
     for photo in json.loads(DETECTIONS.read_text())["images"]:
         animals = [d for d in photo.get("detections") or [] if d["category"] == "1"]
         if animals:
-            top = sorted(animals, key=lambda d: -d["conf"])[:3]
+            top = sorted(animals, key=lambda d: -d["conf"])
             ranked[photo["file"]] = [(d["conf"], *d["bbox"]) for d in top]
     return ranked
 
