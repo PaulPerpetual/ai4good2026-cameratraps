@@ -1,39 +1,17 @@
-"""The two backbones, the network used for fine-tuning, and LoRA adapters."""
+"""Step 4 (tried, then dropped): the network that was fine-tuned, and the LoRA adapters.
+
+Both start from step 2 (frozen features, camera-aware discriminant). Test OOD, per image ·
+per burst (pre-protocol): ResNet-50, all layers, 0.532 · 0.754 -> 0.568 · 0.787 (3 seeds);
+DINOv2-L with LoRA, 0.734 · 0.916 -> 0.740 · 0.919, no better than step 3's averaged views
+(0.741 · 0.919) without any training. So the final method keeps the backbone frozen.
+"""
 import math
 
 import torch
 import torch.nn as nn
-import torchvision.models as tvm
 
-from settings import BACKBONES, DINOV2_REPO, N_SPECIES
-
-
-class Backbone(nn.Module):
-    """Photo in, one feature vector out.
-
-    ResNet-50:   the global average pool before ImageNet's classifier (2048 numbers).
-    MobileNetV3: the same for MobileNetV3-Large (960).
-    DINOv2:      the summary token and the average of the patch tokens (2 x 384 for S,
-                 2 x 768 for B, 2 x 1024 for L).
-    """
-
-    def __init__(self, name: str):
-        super().__init__()
-        self.name = name
-        if name == "resnet50":
-            self.body = tvm.resnet50(weights=tvm.ResNet50_Weights.IMAGENET1K_V1)
-            self.body.fc = nn.Identity()
-        elif name == "mobilenetv3":
-            self.body = tvm.mobilenet_v3_large(weights=tvm.MobileNet_V3_Large_Weights.IMAGENET1K_V1)
-            self.body.classifier = nn.Identity()
-        else:
-            self.body = torch.hub.load(DINOV2_REPO, BACKBONES[name], trust_repo=True, skip_validation=True)
-
-    def forward(self, images):
-        if self.name in ("resnet50", "mobilenetv3"):
-            return self.body(images)
-        tokens = self.body.forward_features(images)
-        return torch.cat([tokens["x_norm_clstoken"], tokens["x_norm_patchtokens"].mean(1)], dim=1)
+from backbones import backbone
+from iwildcam.protocol import N_SPECIES
 
 
 class SpeciesNetwork(nn.Module):
@@ -45,7 +23,7 @@ class SpeciesNetwork(nn.Module):
 
     def __init__(self, backbone_name: str, discriminant):
         super().__init__()
-        self.backbone = Backbone(backbone_name)
+        self.backbone = backbone(backbone_name)
         self.register_buffer("feature_mean", torch.tensor(discriminant.feature_mean, dtype=torch.float32))
         self.register_buffer("feature_std", torch.tensor(discriminant.feature_std, dtype=torch.float32))
         self.head = nn.Linear(len(discriminant.feature_mean), N_SPECIES)

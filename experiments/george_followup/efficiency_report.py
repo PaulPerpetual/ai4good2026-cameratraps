@@ -28,12 +28,12 @@ def main():
 
     best_so_far = -1.0
     for r in sorted(rows, key=lambda r: r["pipeline_gflops"]):
-        r["on_frontier"] = r["val_per_photo"] > best_so_far
-        best_so_far = max(best_so_far, r["val_per_photo"])
+        r["on_frontier"] = r["val_per_image"] > best_so_far
+        best_so_far = max(best_so_far, r["val_per_image"])
 
     table = pd.DataFrame(rows).sort_values("pipeline_gflops")
-    columns = ["name", "pipeline_gflops", "pipeline_cpu_ms", "val_per_photo", "ood_per_photo", "ood_per_burst",
-               "id_per_photo", "id_per_burst", "on_frontier"]
+    columns = ["name", "pipeline_gflops", "pipeline_cpu_ms", "val_per_image", "ood_per_image", "ood_per_burst",
+               "id_per_image", "id_per_burst", "on_frontier"]
     table[columns].to_csv(RESULTS / "efficiency_report.csv", index=False)
     print(table[columns].to_string(index=False, float_format=lambda x: f"{x:.3f}"))
 

@@ -21,8 +21,8 @@ import pandas as pd
 import exp3_path  # noqa: F401
 import plots
 from common import RESULTS, classifier, settings, training_statistics
-from metrics import burst_vote, macro_f1
-from settings import N_SPECIES
+from iwildcam.metrics import burst_vote, macro_f1
+from iwildcam.protocol import N_SPECIES
 
 TAUS = (-1.0, -0.5, -0.25, 0.0, 0.25, 0.5)
 SPECIES_BALANCES = (0.0, 0.5, 1.0)
@@ -49,11 +49,11 @@ def main():
         for tau in TAUS:
             result = evaluate(adjust(val_scores, stats, tau), ood.val, group_of)
             candidates.append({"tau": tau, "species_balance": balance, **result})
-            print(f"tau {tau:+.2f}  balance {balance:.1f}   val {result['per_photo']:.4f} · {result['per_burst']:.4f}"
+            print(f"tau {tau:+.2f}  balance {balance:.1f}   val {result['per_image']:.4f} · {result['per_burst']:.4f}"
                   f"   rare {result['groups']['rare']:.3f}  medium {result['groups']['medium']:.3f}"
                   f"  common {result['groups']['common']:.3f}")
     plain = next(c for c in candidates if c["tau"] == 0 and c["species_balance"] == 0)
-    chosen = max(candidates, key=lambda c: c["per_photo"] + c["per_burst"])
+    chosen = max(candidates, key=lambda c: c["per_image"] + c["per_burst"])
     print(f"chosen on validation: tau {chosen['tau']}, species balance {chosen['species_balance']}")
 
     # 2. the plain and the chosen classifier, once on the test cameras
@@ -64,7 +64,7 @@ def main():
         scores = adjust(model.scores(ood.test.features), stats, choice["tau"])
         test[label] = evaluate(scores, ood.test, group_of)
         test[label]["confusions_of_rare"] = rare_confusions(scores.argmax(1), ood.test.species, group_of, names)
-        print(f"test {label}: {test[label]['per_photo']:.4f} · {test[label]['per_burst']:.4f}   "
+        print(f"test {label}: {test[label]['per_image']:.4f} · {test[label]['per_burst']:.4f}   "
               + "  ".join(f"{g} {test[label]['groups'][g]:.3f}" for g in GROUPS))
 
     table = pd.DataFrame({"species": names, "group": [group_of.get(s, "untrained") for s in range(N_SPECIES)],
@@ -121,7 +121,7 @@ def evaluate(scores, photos, group_of) -> dict:
     voted = burst_vote(predicted, photos.bursts, photos.detector_confidence)
     f1 = per_species_f1(photos.species, predicted)
     groups = {g: float(np.nanmean([f1[s] for s, gg in group_of.items() if gg == g])) for g in GROUPS}
-    return {"per_photo": macro_f1(photos.species, predicted), "per_burst": macro_f1(photos.species, voted),
+    return {"per_image": macro_f1(photos.species, predicted), "per_burst": macro_f1(photos.species, voted),
             "groups": groups, "per_species": [None if np.isnan(x) else float(x) for x in f1]}
 
 

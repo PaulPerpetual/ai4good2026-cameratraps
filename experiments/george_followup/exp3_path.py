@@ -1,8 +1,9 @@
-"""Lets the scripts in this folder import Experiment 3's modules (data, lda, metrics, ...).
-
-Experiment 3's folder is called exp3 on vinzant and george_exp3 in the team repo."""
+"""Makes the follow-up scripts' imports work when run as plain scripts from this folder:
+Experiment 3's modules (settings, data, backbones) and the team's iwildcam package."""
 import sys
 from pathlib import Path
 
-_here = Path(__file__).resolve().parent.parent
-sys.path.insert(0, str(next(p for p in (_here / "exp3", _here / "george_exp3") if p.is_dir())))
+_experiments = Path(__file__).resolve().parent.parent
+for folder in (_experiments.parent, _experiments / "george_exp3"):     # repo root, then Experiment 3
+    if str(folder) not in sys.path:
+        sys.path.insert(0, str(folder))

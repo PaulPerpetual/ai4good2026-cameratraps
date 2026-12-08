@@ -5,11 +5,11 @@ import numpy as np
 import pandas as pd
 
 import exp3_path  # noqa: F401
-import lda
 from data import detector_confidence, load_features, random_burst_split
-from settings import CLASSIFIER, MY_FOLDER, VIEWS
+from iwildcam import lda
+from settings import CLASSIFIER, RESULTS_ROOT, VIEWS
 
-RESULTS = MY_FOLDER / "followup_results"
+RESULTS = RESULTS_ROOT / "followup_results"
 
 
 @dataclass

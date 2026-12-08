@@ -1,7 +1,8 @@
-"""Step 4: fine-tune the backbone on the training cameras' crops.
+"""Step 4 (tried, then dropped): fine-tune the backbone on the training cameras' crops.
 
-    python finetune.py --backbone resnet50 --seed 0     # all layers
-    python finetune.py --backbone dinov2l --seed 0      # LoRA adapters, DINOv2 itself frozen
+Run from george_exp3/:
+    python -m history.finetune --backbone resnet50 --seed 0     # all layers
+    python -m history.finetune --backbone dinov2l --seed 0      # LoRA adapters, DINOv2 itself frozen
 
 Starts from step 2's camera-aware classifier and scores the validation cameras after every
 epoch. Test cameras are not read.
@@ -14,11 +15,12 @@ import torch
 import torch.nn.functional as F
 from torch.utils.data import DataLoader
 
-import lda
 from data import AUGMENTED, Crops, detector_confidence, load_features
-from metrics import score
-from models import SpeciesNetwork, add_lora, set_adapter_strength
-from settings import CLASSIFIER, FINE_TUNING, N_SPECIES, WARMUP_STEPS, checkpoint_path
+from history.finetuning import SpeciesNetwork, add_lora, set_adapter_strength
+from iwildcam import lda
+from iwildcam.metrics import score
+from iwildcam.protocol import N_SPECIES
+from settings import CLASSIFIER, FINE_TUNING, WARMUP_STEPS, checkpoint_path
 
 
 def main():
@@ -59,13 +61,13 @@ def main():
                                  dtype=torch.float32).cuda() if plan.balanced_loss else 0.0
 
     best = evaluate(network, val)
-    print(f"epoch 0  validation {best['per_photo']:.4f} · {best['per_burst']:.4f}")
+    print(f"epoch 0  validation {best['per_image']:.4f} · {best['per_burst']:.4f}")
     best_state = None
     for epoch in range(1, epochs + 1):
         train_one_epoch(network, loader, optimizer, schedule, log_frequency)
         result = evaluate(network, val)
-        print(f"epoch {epoch}  validation {result['per_photo']:.4f} · {result['per_burst']:.4f}")
-        if result["per_photo"] + result["per_burst"] > best["per_photo"] + best["per_burst"]:
+        print(f"epoch {epoch}  validation {result['per_image']:.4f} · {result['per_burst']:.4f}")
+        if result["per_image"] + result["per_burst"] > best["per_image"] + best["per_burst"]:
             best, best_state = result, {k: v.detach().cpu().clone() for k, v in network.state_dict().items()}
 
     if plan.method == "lora":
@@ -119,7 +121,7 @@ def warmup_then_cosine(optimizer, total_steps):
 
 @torch.no_grad()
 def evaluate(network, photos) -> dict:
-    """Macro F1 per photo and after the burst vote."""
+    """Macro F1 per image and after the burst vote."""
     network.eval()
     loader = DataLoader(Crops(photos.file_name), batch_size=64, num_workers=16, pin_memory=True)
     predicted = []
@@ -135,7 +137,7 @@ def compare_adapter_strengths(network, val):
     for strength in (0.0, 0.25, 0.5, 0.75, 1.0):
         set_adapter_strength(network, strength)
         result = evaluate(network, val)
-        print(f"adapter strength {strength:.2f}  validation {result['per_photo']:.4f} · {result['per_burst']:.4f}")
+        print(f"adapter strength {strength:.2f}  validation {result['per_image']:.4f} · {result['per_burst']:.4f}")
     set_adapter_strength(network, 1.0)
 
 

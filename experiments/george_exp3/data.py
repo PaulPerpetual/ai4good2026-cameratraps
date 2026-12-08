@@ -1,4 +1,10 @@
-"""Photos, MegaDetector crops, saved features and the two ways of splitting cameras."""
+"""Which photos, their saved features, and the crops George's studies need beyond the protocol's.
+
+The protocol's crop (most confident MegaDetector v5a box, 15% padding) and the detector
+confidence used by the burst vote come from `iwildcam.crops`. This file only adds what the
+studies need on top: other paddings and a mirrored view (step 3), and the compact
+MegaDetector v6's boxes (compute-cost study).
+"""
 import json
 from functools import lru_cache
 from pathlib import Path
@@ -6,12 +12,11 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 import torch
-from PIL import Image
-from torch.utils.data import Dataset
 from torchvision.transforms import v2
 
+from iwildcam import crops
 from iwildcam.data import IMAGENET_MEAN, IMAGENET_STD, load_fold, load_task
-from settings import DETECTIONS, IMAGE_SIZE, MIN_DETECTION_CONFIDENCE, ORIGINALS, VIEWS, feature_folder
+from settings import DETECTIONS, IMAGE_SIZE, VIEWS, feature_folder
 
 # ---------------------------------------------------------------------------------------
 # Which photos
@@ -31,8 +36,8 @@ def labelled_photos(test: bool) -> pd.DataFrame:
 
 
 def random_burst_split(photos: pd.DataFrame) -> pd.Series:
-    """train / val / test of each photo in the in-distribution split, where whole bursts are
-    assigned at random, so the same cameras appear in training and test."""
+    """train / val / test of each photo in the in-distribution (ID) split, where whole bursts
+    are assigned at random, so the same cameras appear in training and test."""
     task = load_task(require_files=False)
     split_of = {}
     for part, rows in load_fold(task, "random_burst").items():
@@ -60,20 +65,21 @@ def _load_one_view(folder: Path) -> tuple[pd.DataFrame, np.ndarray]:
     photos = pd.read_csv(folder / "index.csv.gz")
     features = np.load(folder / "features.npy", mmap_mode="r")
     keep = ~photos.is_empty.astype(str).str.lower().eq("true").to_numpy()
-    if (folder / "status.npy").exists():               # older folders also list empty frames
+    if (folder / "status.npy").exists():               # store folders also list empty frames
         keep &= np.load(folder / "status.npy") == 1    # and photos that failed to open
     return photos[keep].reset_index(drop=True), np.asarray(features[keep], dtype=np.float32)
 
 
 # ---------------------------------------------------------------------------------------
-# MegaDetector crops
+# MegaDetector boxes: v5a from the team's code, the compact v6 read the same way
 # ---------------------------------------------------------------------------------------
 
-@lru_cache(maxsize=2)
-def _best_animal_boxes(detector: str = "md5a") -> dict:
-    """file name -> (confidence, x, y, width, height) of its most confident animal box."""
+@lru_cache(maxsize=1)
+def _compact_detector_boxes() -> dict:
+    """file name -> (confidence, x, y, width, height) of the most confident animal box found
+    by the compact MegaDetector v6 (same file format as v5a)."""
     best = {}
-    for photo in json.loads(DETECTIONS[detector].read_text())["images"]:
+    for photo in json.loads(DETECTIONS["md6c"].read_text())["images"]:
         animals = [d for d in photo.get("detections") or [] if d["category"] == "1"]
         if animals:
             top = max(animals, key=lambda d: d["conf"])
@@ -81,41 +87,36 @@ def _best_animal_boxes(detector: str = "md5a") -> dict:
     return best
 
 
+def best_animal_boxes(detector: str = "md5a") -> dict:
+    return crops.best_animal_boxes() if detector == "md5a" else _compact_detector_boxes()
+
+
 def detector_confidence(file_names, detector: str = "md5a") -> np.ndarray:
-    """How sure MegaDetector is that each photo shows an animal (0 if it found none)."""
-    boxes = _best_animal_boxes(detector)
+    """How sure the detector is that each photo shows an animal (0 if it found none): the
+    photo's weight in the burst vote."""
+    if detector == "md5a":
+        return crops.detector_confidence(file_names)
+    boxes = best_animal_boxes(detector)
     return np.array([boxes.get(name, (0.0,))[0] for name in file_names], dtype=np.float64)
 
 
 def animal_box_area(file_names, detector: str = "md5a") -> np.ndarray:
     """Area of the most confident animal box as a fraction of the frame (0 if none found)."""
-    boxes = _best_animal_boxes(detector)
+    boxes = best_animal_boxes(detector)
     return np.array([boxes[name][3] * boxes[name][4] if name in boxes else 0.0 for name in file_names])
 
 
 def crop_boxes(file_names, padding: float, detector: str = "md5a") -> np.ndarray:
-    """Crop of each photo as fractions of the frame (left, top, right, bottom).
-
-    The most confident animal box, made square, padded on each side and shifted to stay
-    inside the frame. The whole photo when MegaDetector is not confident enough.
-    """
+    """(left, top, right, bottom) of each photo's crop as fractions of the frame: the
+    protocol's square-box rule (`iwildcam.crops.square_box`) at any padding and detector."""
+    if detector == "md5a":
+        return crops.crop_boxes(file_names, padding)
     task = load_task(require_files=False)
     sizes = pd.concat([task.df, task.empty])[["file_name", "width", "height"]]
     sizes = sizes.drop_duplicates("file_name").set_index("file_name").loc[list(file_names)]
-    boxes = _best_animal_boxes(detector)
-    return np.array([_square_box(boxes.get(name), width, height, padding)
+    boxes = best_animal_boxes(detector)
+    return np.array([crops.square_box(boxes.get(name), width, height, padding)
                      for name, width, height in zip(file_names, sizes.width, sizes.height)])
-
-
-def _square_box(detection, width, height, padding):
-    if detection is None or detection[0] < MIN_DETECTION_CONFIDENCE:
-        return 0.0, 0.0, 1.0, 1.0
-    _, x, y, w, h = detection
-    centre_x, centre_y = (x + w / 2) * width, (y + h / 2) * height
-    side = min(max(w * width, h * height) * (1 + 2 * padding), width, height)
-    left = min(max(centre_x - side / 2, 0), width - side)
-    top = min(max(centre_y - side / 2, 0), height - side)
-    return left / width, top / height, (left + side) / width, (top + side) / height
 
 
 # ---------------------------------------------------------------------------------------
@@ -140,36 +141,24 @@ AUGMENTED = v2.Compose([_resize(IMAGE_SIZE), v2.RandomHorizontalFlip(), v2.Rando
                         *_TO_NETWORK_INPUT])
 
 
-class Crops(Dataset):
-    """The animal crop of each photo, cut from the full-resolution original. With view
-    "whole", the whole photo instead.
+class Crops(crops.Crops):
+    """The team's crop dataset (`iwildcam.crops.Crops`), extended with step 3's views, the
+    compact detector's boxes, and per-photo species and weights for fine-tuning.
 
     Returns (image, species, weight); species and weight are -1 and 1 when not given.
     """
 
     def __init__(self, file_names, view="crop", transform=PLAIN, species=None, weights=None, detector="md5a"):
-        self.file_names = list(file_names)
-        if view == "whole":
-            self.boxes = np.tile([0.0, 0.0, 1.0, 1.0], (len(self.file_names), 1))
-            self.mirror = False
-        else:
+        if VIEWS.get(view, {}).get("mirror"):
+            transform = v2.Compose([v2.RandomHorizontalFlip(p=1.0), transform])   # always mirror
+        super().__init__(file_names, transform, view="whole" if view == "whole" else "crop")
+        if view != "whole" and (view != "crop" or detector != "md5a"):
             self.boxes = crop_boxes(self.file_names, VIEWS[view]["padding"], detector)
-            self.mirror = VIEWS[view]["mirror"]
-        self.transform = transform
         self.species = species
         self.weights = weights
 
-    def __len__(self):
-        return len(self.file_names)
-
     def __getitem__(self, i):
-        photo = Image.open(ORIGINALS / self.file_names[i]).convert("RGB")
-        width, height = photo.size
-        left, top, right, bottom = self.boxes[i]
-        crop = photo.crop((round(left * width), round(top * height),
-                           round(right * width), round(bottom * height)))
-        if self.mirror:
-            crop = crop.transpose(Image.FLIP_LEFT_RIGHT)
+        image, _ = super().__getitem__(i)
         species = -1 if self.species is None else int(self.species[i])
         weight = 1.0 if self.weights is None else float(self.weights[i])
-        return self.transform(crop), species, weight
+        return image, species, weight

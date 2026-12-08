@@ -1,8 +1,13 @@
 #!/usr/bin/env bash
-# Every number of Experiment 3 on the slides, in order. Run from this folder on vinzant:
-#   source /zfs/ai4good/groups/camera-traps/env.sh && bash run_all.sh
+# Experiment 3 (pre-protocol): every number of steps 1-4, in order, with the expected result.
+# Run on vinzant from any folder:
+#   source /zfs/ai4good/groups/camera-traps/env.sh && bash experiments/george_exp3/run_all.sh
+# Set GEORGE_RESULTS=/some/folder to write the results there instead of over the saved ones.
 set -euo pipefail
-PY=/zfs/ai4good/groups/camera-traps/users/george/.venv/bin/python
+HERE=$(cd "$(dirname "$0")" && pwd)
+export PYTHONPATH="$(cd "$HERE/../.." && pwd)${PYTHONPATH:+:$PYTHONPATH}"   # the team's iwildcam package
+PY=${PY:-/zfs/ai4good/groups/camera-traps/users/george/.venv/bin/python}
+cd "$HERE"
 
 # 1. Features (GPU, once; the folders already exist, so these stop right away)
 for backbone in resnet50 dinov2l; do
@@ -12,7 +17,7 @@ for backbone in resnet50 dinov2l; do
     done
 done
 
-# 2. Steps 1-3: frozen backbone (CPU, seconds)       expected  OOD photo · burst   ID photo · burst
+# 2. Steps 1-3: frozen backbone (CPU, seconds)       expected  OOD image · burst   ID image · burst
 CUDA_VISIBLE_DEVICES="" $PY frozen.py --backbone resnet50 --step 1   # 0.531 · 0.739   0.630 · 0.792
 CUDA_VISIBLE_DEVICES="" $PY frozen.py --backbone dinov2l  --step 1   # 0.732 · 0.902   0.775 · 0.925
 CUDA_VISIBLE_DEVICES="" $PY frozen.py --backbone resnet50 --step 2   # 0.532 · 0.754   0.627 · 0.797
@@ -22,8 +27,10 @@ CUDA_VISIBLE_DEVICES="" $PY frozen.py --backbone dinov2l  --step 3   # 0.741 · 
 
 # 3. Step 4: fine-tuning (GPU, hours). The saved weights exist, so training stops right away;
 #    delete or move them to train again.
-for seed in 0 1 2; do $PY finetune.py --backbone resnet50 --seed $seed || true; done
-$PY finetune.py --backbone dinov2l --seed 0 || true
+for seed in 0 1 2; do $PY -m history.finetune --backbone resnet50 --seed $seed || true; done
+$PY -m history.finetune --backbone dinov2l --seed 0 || true
 
-$PY score_finetuned.py --backbone resnet50    # 0.568 ± 0.003 · 0.787 ± 0.002
-$PY score_finetuned.py --backbone dinov2l     # 0.740 · 0.919
+# Known open issue: ResNet-50 seed 0 validation is now 0.6329, not 0.6293 (settings.py), so
+# this stops before test for ResNet-50.
+$PY -m history.score_finetuned --backbone resnet50 || true   # 0.568 ± 0.003 · 0.787 ± 0.002
+$PY -m history.score_finetuned --backbone dinov2l            # 0.740 · 0.919

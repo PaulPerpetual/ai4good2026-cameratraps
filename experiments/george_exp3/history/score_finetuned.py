@@ -1,7 +1,12 @@
-"""Step 4: score the saved fine-tuned weights on the unseen test cameras (OOD).
+"""Step 4 (tried, then dropped): score the saved fine-tuned weights on the unseen test cameras (OOD).
 
-    python score_finetuned.py --backbone resnet50     # mean ± std over the 3 seeds
-    python score_finetuned.py --backbone dinov2l      # adapters at 25% strength
+Run from george_exp3/ (GPU):
+    python -m history.score_finetuned --backbone resnet50     # mean ± std over the 3 seeds
+    python -m history.score_finetuned --backbone dinov2l      # adapters at 25% strength
+
+Before test, each seed's validation score must match the reported one. Known open issue:
+ResNet-50 seed 0 now gives 0.6329 on validation, not 0.6293 (see settings.py), so the
+ResNet-50 run stops there.
 
 No ID score: the fine-tuned backbones learned from photos that are also in the seen-camera test.
 """
@@ -12,8 +17,8 @@ import numpy as np
 import torch
 
 from data import labelled_photos
-from finetune import evaluate, starting_point
-from models import SpeciesNetwork, add_lora, set_adapter_strength
+from history.finetune import evaluate, starting_point
+from history.finetuning import SpeciesNetwork, add_lora, set_adapter_strength
 from settings import EXPECTED_VALIDATION_FINETUNED, FINE_TUNING, RESULTS, checkpoint_path
 
 
@@ -33,15 +38,15 @@ def main():
         validation = evaluate(network, val)
         check_validation(validation, EXPECTED_VALIDATION_FINETUNED[(args.backbone, seed)])
         results[seed] = evaluate(network, test)
-        print(f"seed {seed}  OOD {results[seed]['per_photo']:.4f} · {results[seed]['per_burst']:.4f}")
+        print(f"seed {seed}  OOD {results[seed]['per_image']:.4f} · {results[seed]['per_burst']:.4f}")
 
     summary = {key: (float(np.mean([r[key] for r in results.values()])),
                      float(np.std([r[key] for r in results.values()], ddof=1)) if len(results) > 1 else 0.0)
-               for key in ("per_photo", "per_burst")}
+               for key in ("per_image", "per_burst")}
     RESULTS.mkdir(parents=True, exist_ok=True)
     (RESULTS / f"finetuned_{args.backbone}.json").write_text(
         json.dumps({"backbone": args.backbone, "seeds": results, "mean_and_std": summary}, indent=2))
-    (photo, photo_std), (burst, burst_std) = summary["per_photo"], summary["per_burst"]
+    (photo, photo_std), (burst, burst_std) = summary["per_image"], summary["per_burst"]
     print(f"{args.backbone} fine-tuned   OOD {photo:.3f} ± {photo_std:.3f} · {burst:.3f} ± {burst_std:.3f}")
 
 
@@ -72,7 +77,7 @@ def _current_name(key: str) -> str:
 
 
 def check_validation(got, expected):
-    for key, value in zip(("per_photo", "per_burst"), expected):
+    for key, value in zip(("per_image", "per_burst"), expected):
         if abs(got[key] - value) > 0.002:
             raise SystemExit(f"validation {key} {got[key]:.4f}, expected {value}: weights differ, test not scored")
 

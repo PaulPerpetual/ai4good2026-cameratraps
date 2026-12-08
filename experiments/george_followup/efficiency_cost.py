@@ -17,9 +17,9 @@ import torch
 from torch.utils.flop_counter import FlopCounterMode
 
 import exp3_path  # noqa: F401
+from backbones import backbone as load_backbone
 from common import RESULTS
-from models import Backbone
-from settings import N_SPECIES
+from iwildcam.protocol import N_SPECIES
 
 SIZES = {"mobilenetv3": (224, 448), "resnet50": (112, 224, 336, 448), "dinov2s": (112, 224, 336, 448),
          "dinov2b": (224, 448), "dinov2l": (112, 224, 336, 448)}
@@ -35,7 +35,7 @@ def main():
     rows = []
     for backbone in args.backbones:
         sizes = SIZES[backbone]
-        model = Backbone(backbone).eval()
+        model = load_backbone(backbone).eval()
         parameters = sum(p.numel() for p in model.parameters())
         for size in sizes:
             image = torch.randn(1, 3, size, size)

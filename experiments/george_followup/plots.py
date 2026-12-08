@@ -21,7 +21,7 @@ def reliability_and_coverage(report: dict, title: str, path):
     """Left: confidence vs actual accuracy before and after calibration (OOD, per photo).
     Middle: the same per burst. Right: macro F1 of the photos kept vs share kept."""
     fig, axes = plt.subplots(1, 3, figsize=(13, 4))
-    for ax, unit in zip(axes[:2], ("per_photo", "per_burst")):
+    for ax, unit in zip(axes[:2], ("per_image", "per_burst")):
         ax.plot([0, 1], [0, 1], color=MUTED, linewidth=1, linestyle="--", label="perfect")
         for colour, version in zip(COLOURS, ("raw", "calibrated")):
             bins = report["ood"]["test"][version][unit]["bins"]
@@ -33,7 +33,7 @@ def reliability_and_coverage(report: dict, title: str, path):
         ax.legend(loc="upper left")
     ax = axes[2]
     for colour, setting in zip(COLOURS, ("ood", "id")):
-        curve = report[setting]["test"]["coverage_per_photo"]
+        curve = report[setting]["test"]["coverage_per_image"]
         ax.plot([c["kept"] for c in curve], [c["macro_f1"] for c in curve], marker="o", markersize=5,
                 color=colour, label=setting.upper())
     ax.invert_xaxis()
@@ -72,11 +72,11 @@ def accuracy_vs_cost(rows, cost_key: str, title: str, path):
                                               ("s", "whole", "md5a", "whole photo")):
             points = [r for r in mine if r["view"] == view and (view == "whole" or r["detector"] == detector)]
             if points:
-                ax.scatter([r[cost_key] for r in points], [r["ood_per_photo"] for r in points], s=48,
+                ax.scatter([r[cost_key] for r in points], [r["ood_per_image"] for r in points], s=48,
                            marker=marker, color=colour, edgecolor="#fcfcfb", linewidth=1.5, zorder=3,
                            label=f"{backbone}, {label}")
                 for r in points:
-                    ax.annotate(str(r["size"]), (r[cost_key], r["ood_per_photo"]), textcoords="offset points",
+                    ax.annotate(str(r["size"]), (r[cost_key], r["ood_per_image"]), textcoords="offset points",
                                 xytext=(5, 4), fontsize=8, color=MUTED)
     ax.set_xscale("log")
     ax.set(title=title, xlabel=cost_key.replace("_", " "), ylabel="macro F1 per photo, unseen cameras (OOD)")

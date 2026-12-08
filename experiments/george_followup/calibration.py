@@ -24,7 +24,7 @@ from scipy.optimize import minimize_scalar
 import exp3_path  # noqa: F401
 import plots
 from common import RESULTS, classifier, settings, training_statistics
-from metrics import burst_vote, macro_f1
+from iwildcam.metrics import burst_vote, macro_f1
 
 N_BINS = 15
 KEPT_SHARES = (1.0, 0.95, 0.9, 0.8, 0.7, 0.6, 0.5)
@@ -41,7 +41,7 @@ def main():
         model = classifier(training_statistics(setting.train), args.backbone, args.step, setting.name)
         val_scores, val = model.scores(setting.val.features), setting.val
         temperatures = {
-            "per_photo": fit_temperature(lambda t: negative_log_likelihood(probabilities(val_scores, t), val.species)),
+            "per_image": fit_temperature(lambda t: negative_log_likelihood(probabilities(val_scores, t), val.species)),
             "per_burst": fit_temperature(lambda t: negative_log_likelihood(per_burst(probabilities(val_scores, t), val)[0], val.species)),
         }
         report[setting.name] = {
@@ -50,9 +50,9 @@ def main():
             "test": evaluate(model.scores(setting.test.features), setting.test, temperatures),
         }
         test = report[setting.name]["test"]
-        print(f"{args.backbone} {setting.name}: temperature {temperatures['per_photo']:.1f} per photo, "
+        print(f"{args.backbone} {setting.name}: temperature {temperatures['per_image']:.1f} per photo, "
               f"{temperatures['per_burst']:.1f} per burst   ECE per photo "
-              f"{test['raw']['per_photo']['ece']:.3f} -> {test['calibrated']['per_photo']['ece']:.3f}, "
+              f"{test['raw']['per_image']['ece']:.3f} -> {test['calibrated']['per_image']['ece']:.3f}, "
               f"per burst {test['raw']['per_burst']['ece']:.3f} -> {test['calibrated']['per_burst']['ece']:.3f}")
 
     RESULTS.mkdir(parents=True, exist_ok=True)
@@ -81,15 +81,15 @@ def fit_temperature(loss) -> float:
 
 def evaluate(scores, photos, temperatures) -> dict:
     raw = probabilities(scores, 1.0)
-    photo_p = probabilities(scores, temperatures["per_photo"])
+    photo_p = probabilities(scores, temperatures["per_image"])
     raw_burst_p, voted = per_burst(raw, photos)
     burst_p, _ = per_burst(probabilities(scores, temperatures["per_burst"]), photos)
     true = photos.species
     return {
-        "raw": {"per_photo": calibration(raw, true), "per_burst": calibration(raw_burst_p, true, voted)},
-        "calibrated": {"per_photo": calibration(photo_p, true), "per_burst": calibration(burst_p, true, voted)},
-        "macro_f1": {"per_photo": macro_f1(true, photo_p.argmax(1)), "per_burst": macro_f1(true, voted)},
-        "coverage_per_photo": coverage(photo_p, true),
+        "raw": {"per_image": calibration(raw, true), "per_burst": calibration(raw_burst_p, true, voted)},
+        "calibrated": {"per_image": calibration(photo_p, true), "per_burst": calibration(burst_p, true, voted)},
+        "macro_f1": {"per_image": macro_f1(true, photo_p.argmax(1)), "per_burst": macro_f1(true, voted)},
+        "coverage_per_image": coverage(photo_p, true),
         "coverage_per_burst": coverage(burst_p, true, voted),
     }
 

@@ -1,10 +1,15 @@
-"""Run a frozen backbone over every labelled photo's animal crop and save the features.
+"""Feature extraction: run a frozen backbone over every labelled photo's animal crop and save
+one feature vector per photo.
 
-    python features.py --backbone dinov2l --view crop            # training + validation cameras
-    python features.py --backbone dinov2l --view crop --test     # test cameras
-    python features.py --backbone dinov2s --view whole --size 224  # other settings (followup/)
+    python features.py --backbone dinov2l --view crop --test       # test cameras
+    python features.py --backbone dinov2s --view whole --size 224  # backbone / resolution study
+    python features.py --backbone dinov2l --sample 64 --out /tmp/x # quick check
 
-Runs once per backbone, view and set of cameras; every other script reads the saved files.
+The final method's features (DINOv2-L, 448 px, protocol crop, training + validation cameras)
+are the team's feature store folder dinov2_vitl14_reg_448_crop, made with explore/cache_features.py;
+new store folders are made with the team's scripts/extract_features.py. This script makes
+everything else George's studies read: the test cameras, step 3's views, and every
+backbone / input size / detector of george_followup. Same crop and backbone code as the team's.
 """
 import argparse
 import json
@@ -16,7 +21,7 @@ import torch
 from torch.utils.data import DataLoader
 
 from data import Crops, labelled_photos, plain
-from models import Backbone
+from backbones import backbone
 from settings import BACKBONES, DETECTIONS, IMAGE_SIZE, VIEWS, feature_folder
 
 
@@ -44,7 +49,7 @@ def main():
     print(f"{len(photos):,} photos from {photos.location.nunique()} cameras -> {out}")
 
     crops = Crops(photos.file_name, args.view, transform=plain(args.size), detector=args.detector)
-    features = extract(Backbone(args.backbone).cuda().eval(), crops)
+    features = extract(backbone(args.backbone).cuda().eval(), crops)
 
     out.mkdir(parents=True)
     photos.to_csv(out / "index.csv.gz", index=False)
@@ -56,12 +61,12 @@ def main():
 
 
 @torch.inference_mode()
-def extract(backbone, crops) -> np.ndarray:
+def extract(model, crops) -> np.ndarray:
     loader = DataLoader(crops, batch_size=64, num_workers=16, pin_memory=True)
     batches = []
     for images, _, _ in loader:
         with torch.autocast("cuda", dtype=torch.float16):
-            batches.append(backbone(images.cuda(non_blocking=True)).float().cpu().numpy())
+            batches.append(model(images.cuda(non_blocking=True)).float().cpu().numpy())
     features = np.concatenate(batches)
     assert np.isfinite(features).all()
     return features.astype(np.float16)

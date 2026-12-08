@@ -4,7 +4,7 @@
     ../.venv-megadetector/bin/python detect.py --limit 20 --device cpu --out /tmp/check.json   # quick check
 
 Uses its own environment (PytorchWildlife). Writes the boxes in the same format as Pia's
-MegaDetector v5a file, so exp3/data.py reads either: settings.DETECTIONS["md6c"].
+MegaDetector v5a file, so george_exp3/data.py reads either: settings.DETECTIONS["md6c"].
 """
 import argparse
 import json
@@ -17,11 +17,13 @@ from PIL import Image
 from PytorchWildlife.models.detection import MegaDetectorV6
 from torch.utils.data import DataLoader, Dataset
 
-GROUP = Path("/zfs/ai4good/groups/camera-traps")
-ORIGINALS = GROUP / "raw" / "train"
-PHOTO_LISTS = [GROUP / "features" / "resnet50_448_crop" / "index.csv.gz",                 # train + val cameras
-               GROUP / "users" / "george" / "features_test" / "resnet50_448_crop_test" / "index.csv.gz"]
-OUT = GROUP / "users" / "george" / "detections" / "md6c.json"
+import exp3_path  # noqa: F401
+from iwildcam.protocol import FEATURE_STORE, ORIGINALS
+from settings import DETECTIONS, MY_FOLDER
+
+PHOTO_LISTS = [FEATURE_STORE / "resnet50_448_crop" / "index.csv.gz",                       # train + val cameras
+               MY_FOLDER / "features_test" / "resnet50_448_crop_test" / "index.csv.gz"]   # test cameras
+OUT = DETECTIONS["md6c"]
 KEEP_ABOVE = 0.01          # low, so the burst vote still sees weak detections, as with v5a
 CATEGORY = {0: "1", 1: "2", 2: "3"}   # MegaDetector's file format: 1 animal, 2 person, 3 vehicle
 

@@ -2,11 +2,12 @@
 
     python heads.py --backbone dinov2l
     python heads.py --backbone resnet50
+    python heads.py --backbone dinov2l --heads lda knn     # only some classifiers
 
 Everything except the classifier is held fixed: Experiment 3's step-2 features (MegaDetector
 v5a crops at 448 px), the training cameras of official_ood, and every burst counting once.
 Each classifier's settings are chosen by the mean per-photo macro F1 over the 5 camera-wise
-folds of the training cameras (camera_folds.csv, copied from the team's consolidated branch);
+folds of the training cameras (the team's data/camera_folds.csv, via iwildcam.folds);
 the chosen setting is then fitted on all training cameras and scored on the official
 validation cameras, per photo and per burst. The test cameras are never read.
 
@@ -19,20 +20,18 @@ import argparse
 import json
 import time
 from itertools import product
-from pathlib import Path
 
 import numpy as np
-import pandas as pd
 import torch
 
 import exp3_path  # noqa: F401
-import lda
 from common import RESULTS
 from data import detector_confidence, load_features
-from metrics import burst_vote, macro_f1
-from settings import N_SPECIES
+from iwildcam import lda
+from iwildcam.folds import fold_of
+from iwildcam.metrics import macro_f1, score
+from iwildcam.protocol import CAMERA_FOLDS, N_SPECIES
 
-FOLDS = Path(__file__).with_name("camera_folds.csv")
 THREADS = 16
 
 GRIDS = {
@@ -47,37 +46,38 @@ SEEDS = (0, 1, 2)
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--backbone", required=True, choices=["resnet50", "dinov2l"])
+    parser.add_argument("--heads", nargs="+", default=list(GRIDS), choices=list(GRIDS))
     args = parser.parse_args()
     torch.set_num_threads(THREADS)
 
     photos, features = load_features(args.backbone, test=False)
     train = (photos.official_ood == "train").to_numpy()
     val = (photos.official_ood == "val").to_numpy()
-    fold_of = pd.read_csv(FOLDS).set_index("location").fold
-    folds = photos.location[train].map(fold_of).to_numpy()
-    assert not np.isnan(folds).any(), "a training camera has no fold"
+    folds = fold_of(photos.location[train])
+    assert (folds >= 0).all(), "a training camera has no fold"
     training = Part(photos[train], features[train])
     validation = Part(photos[val], features[val])
 
-    report = {"backbone": args.backbone, "folds": str(FOLDS.name), "heads": {}}
-    for head in GRIDS:
+    report = {"backbone": args.backbone, "folds": CAMERA_FOLDS.name, "heads": {}}
+    for head in args.heads:
         started = time.time()
         cv = {json.dumps(setting): cross_validate(head, setting, training, folds) for setting in GRIDS[head]}
         chosen = json.loads(max(cv, key=cv.get))
         seeds = SEEDS if head == "mlp" else (0,)
         scores = [validation.score(fit(head, chosen, training, seed).predict(validation.features)) for seed in seeds]
         report["heads"][head] = {
-            "cv_per_photo": cv, "chosen": chosen, "cv_best": cv[json.dumps(chosen)],
-            "val_per_photo": float(np.mean([s["per_photo"] for s in scores])),
+            "cv_per_image": cv, "chosen": chosen, "cv_best": cv[json.dumps(chosen)],
+            "val_per_image": float(np.mean([s["per_image"] for s in scores])),
             "val_per_burst": float(np.mean([s["per_burst"] for s in scores])),
             "val_per_seed": scores, "minutes": (time.time() - started) / 60,
         }
         r = report["heads"][head]
         print(f"{args.backbone} {head:8s} chosen {chosen}  CV {r['cv_best']:.3f}  "
-              f"val {r['val_per_photo']:.3f} · {r['val_per_burst']:.3f}  ({r['minutes']:.0f} min)", flush=True)
+              f"val {r['val_per_image']:.3f} · {r['val_per_burst']:.3f}  ({r['minutes']:.0f} min)", flush=True)
 
     RESULTS.mkdir(parents=True, exist_ok=True)
-    (RESULTS / f"heads_{args.backbone}.json").write_text(json.dumps(report, indent=2))
+    suffix = "" if args.heads == list(GRIDS) else "_" + "_".join(args.heads)
+    (RESULTS / f"heads_{args.backbone}{suffix}.json").write_text(json.dumps(report, indent=2))
 
 
 class Part:
@@ -95,8 +95,7 @@ class Part:
         return Part(self.table[mask], self.features[mask])
 
     def score(self, predicted) -> dict:
-        voted = burst_vote(predicted, self.bursts, self.confidence)
-        return {"per_photo": macro_f1(self.species, predicted), "per_burst": macro_f1(self.species, voted)}
+        return score(self.species, predicted, self.bursts, self.confidence)
 
 
 def cross_validate(head, setting, training, folds) -> float:

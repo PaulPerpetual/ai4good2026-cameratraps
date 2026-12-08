@@ -7,14 +7,16 @@ with 4 threads (vinzant's CPU, so only the comparison is meaningful).
 """
 import json
 import time
-from pathlib import Path
 
 import numpy as np
 import torch
 from PytorchWildlife.models.detection import MegaDetectorV5, MegaDetectorV6
 from torch.utils.flop_counter import FlopCounterMode
 
-OUT = Path("/zfs/ai4good/groups/camera-traps/users/george/followup_results/detector_cost.json")
+import exp3_path  # noqa: F401
+from settings import RESULTS_ROOT
+
+OUT = RESULTS_ROOT / "followup_results" / "detector_cost.json"
 SIZE = 1280
 THREADS = 4
 REPEATS = 10

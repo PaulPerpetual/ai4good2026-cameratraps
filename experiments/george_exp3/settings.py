@@ -1,37 +1,47 @@
-"""Where everything lives, and every fixed setting behind the numbers on the slides."""
+"""Where George's features and results live, and every fixed setting behind his reported numbers.
+
+Values the whole team shares (paths to the photos and detections, the crop rule, the number of
+species) come from `iwildcam.protocol`; only what is specific to George's experiments is here.
+"""
+import os
 from dataclasses import dataclass
 from pathlib import Path
 
-N_SPECIES = 60
+from iwildcam.protocol import DETECTIONS as MD5A_DETECTIONS
+from iwildcam.protocol import FEATURE_STORE, GROUP
 
 # ---------------------------------------------------------------------------------------
 # Paths (vinzant)
 # ---------------------------------------------------------------------------------------
-GROUP = Path("/zfs/ai4good/groups/camera-traps")
-ORIGINALS = GROUP / "raw" / "train"                                      # full-resolution photos
 MY_FOLDER = GROUP / "users" / "george"
 CHECKPOINTS = MY_FOLDER / "checkpoints"
-RESULTS = MY_FOLDER / "exp3_results"
+# Results go here. Set GEORGE_RESULTS to write a re-run somewhere else, e.g. to compare it
+# with the saved results instead of overwriting them.
+RESULTS_ROOT = Path(os.environ.get("GEORGE_RESULTS", MY_FOLDER))
+RESULTS = RESULTS_ROOT / "exp3_results"
 
-# MegaDetector boxes for every photo. v5a was run by Pia; the compact v6 by followup/detect.py.
-DETECTIONS = {
-    "md5a": GROUP / "pdelap-background-20261018" / "data" / "md-v5a.json",
-    "md6c": MY_FOLDER / "detections" / "md6c.json",
-}
+# MegaDetector boxes for every photo: v5a (the team's, run by Pia) and the compact v6, run by
+# george_followup/detect.py for the compute-cost study.
+DETECTIONS = {"md5a": MD5A_DETECTIONS, "md6c": MY_FOLDER / "detections" / "md6c.json"}
 
-# Our two backbones, and the name each has in the feature folders. The others are only used
-# in the efficiency study (followup/); none of them was trained on iWildCam.
-BACKBONES = {"resnet50": "resnet50", "dinov2l": "dinov2_vitl14_reg",
+# Backbones and the name each has in the feature folders. DINOv2-L is the one we use;
+# ResNet-50 is the baseline every approach was also run with; the others are only in the
+# backbone / resolution study. None of them was trained on iWildCam.
+BACKBONES = {"dinov2l": "dinov2_vitl14_reg", "resnet50": "resnet50",
              "dinov2b": "dinov2_vitb14_reg", "dinov2s": "dinov2_vits14_reg",
              "mobilenetv3": "mobilenet_v3_large"}
-DINOV2_REPO = "facebookresearch/dinov2:7764ea0f912e53c92e82eb78a2a1631e92725fc8"
 IMAGE_SIZE = 448
 
 
 def feature_folder(backbone: str, view: str = "crop", test: bool = False,
                    size: int = IMAGE_SIZE, detector: str = "md5a") -> Path:
     """Folder holding the saved features of one backbone, view, input size, detector and set
-    of cameras. Experiment 3's own folders keep their original names."""
+    of cameras.
+
+    DINOv2-L and ResNet-50 crops at 448 px on the training + validation cameras are the
+    team's feature store. Everything else is in George's folder: the test cameras, step 3's
+    extra views, and the backbone / resolution study (features_eff).
+    """
     if size != IMAGE_SIZE or detector != "md5a" or view == "whole" or backbone not in ("resnet50", "dinov2l"):
         name = f"{backbone}_{size}_{view}" + ("" if detector == "md5a" else f"_{detector}")
         return MY_FOLDER / "features_eff" / (name + ("_test" if test else ""))
@@ -39,7 +49,7 @@ def feature_folder(backbone: str, view: str = "crop", test: bool = False,
     if view != "crop":
         name += f"_{view}"
     if not test and view == "crop":
-        return GROUP / "features" / name
+        return FEATURE_STORE / name
     if not test:
         return MY_FOLDER / "features_views" / name
     if view == "crop":
@@ -48,11 +58,9 @@ def feature_folder(backbone: str, view: str = "crop", test: bool = False,
 
 
 # ---------------------------------------------------------------------------------------
-# Cropping the animal
+# Views of the animal crop. "crop" is the protocol's crop; the other three are step 3's
+# extra views (tried, then dropped): padding around the square box, and whether to mirror it.
 # ---------------------------------------------------------------------------------------
-MIN_DETECTION_CONFIDENCE = 0.2   # below this, the whole photo is used
-
-# The four views of step 3: padding around the square box, and whether to mirror it.
 VIEWS = {
     "crop":  {"padding": 0.15, "mirror": False},
     "flip":  {"padding": 0.15, "mirror": True},
@@ -61,12 +69,19 @@ VIEWS = {
 }
 
 # ---------------------------------------------------------------------------------------
-# Classifier (linear discriminant) for steps 1-3
+# Camera-aware linear discriminant: the final setting
 # ---------------------------------------------------------------------------------------
-# (shrinkage, camera weight) per step, backbone and test setting.
-#   Step 1 (plain): OOD shrinkage chosen on held-out training cameras by Shayan's
-#     val_compare.py; ID shrinkage chosen on random_burst's own validation part.
-#   Steps 2 and 3 (camera-aware): both values chosen on held-out training cameras.
+# Chosen under the team protocol (iwildcam.pipeline): mean per-image macro F1 over the 5
+# camera-wise folds of the training cameras. Same as configs/final/dinov2l_lda_cam.json.
+FINAL = {"backbone": "dinov2l", "size": 448, "view": "crop", "shrinkage": 0.01, "camera_weight": 2}
+
+# ---------------------------------------------------------------------------------------
+# Experiment 3 (pre-protocol), steps 1-3: (shrinkage, camera weight) per step, backbone, setting
+# ---------------------------------------------------------------------------------------
+#   Step 1 (plain): OOD shrinkage chosen on held-out training cameras (Shayan's
+#     val_compare.py); ID shrinkage chosen on random_burst's own validation part.
+#   Steps 2 and 3 (camera-aware): both values chosen on held-out training cameras
+#     (explore/explore2.py, with Shayan's camera folds, before the team's camera_folds.csv).
 CLASSIFIER = {
     (1, "resnet50", "ood"): (0.03, 0),
     (1, "resnet50", "id"):  (0.01, 0),
@@ -78,10 +93,10 @@ CLASSIFIER = {
     (2, "dinov2l",  "id"):  (0.1, 8),
 }
 for _backbone in ("resnet50", "dinov2l"):          # step 3 = step 2 on the averaged views
-    for _test in ("ood", "id"):
-        CLASSIFIER[(3, _backbone, _test)] = CLASSIFIER[(2, _backbone, _test)]
+    for _setting in ("ood", "id"):
+        CLASSIFIER[(3, _backbone, _setting)] = CLASSIFIER[(2, _backbone, _setting)]
 
-# Validation-camera scores (per photo, per burst) each step must reproduce before test.
+# Validation-camera scores (per image, per burst) each step must reproduce before test.
 EXPECTED_VALIDATION = {
     (1, "resnet50"): (0.5732, 0.7464),
     (1, "dinov2l"):  (0.7811, 0.9431),
@@ -92,7 +107,7 @@ EXPECTED_VALIDATION = {
 }
 
 # ---------------------------------------------------------------------------------------
-# Fine-tuning (step 4)
+# Experiment 3, step 4: fine-tuning (tried, then dropped; see history/)
 # ---------------------------------------------------------------------------------------
 
 
@@ -120,7 +135,10 @@ FINE_TUNING = {
 }
 WARMUP_STEPS = 300
 
-# Validation scores (per photo, per burst) of the saved fine-tuned weights, per seed.
+# Validation scores (per image, per burst) of the saved fine-tuned weights, per seed, as
+# reported. Known open issue: rescoring ResNet-50 seed 0 now gives 0.6329 per image, not
+# 0.6293 (31 near-tie photos flip under bfloat16; weights and inputs verified identical),
+# so history/score_finetuned.py stops at that seed. Not resolved.
 EXPECTED_VALIDATION_FINETUNED = {
     ("resnet50", 0): (0.6293, 0.8427),
     ("resnet50", 1): (0.6166, 0.8568),
@@ -130,7 +148,7 @@ EXPECTED_VALIDATION_FINETUNED = {
 
 
 def checkpoint_path(backbone: str, seed: int) -> Path:
-    """The fine-tuned weights used on the slides."""
+    """The fine-tuned weights behind the reported step-4 numbers."""
     if backbone == "resnet50":
         return CHECKPOINTS / f"resnet50_lpft_s{seed}_best.pt"
     return CHECKPOINTS / f"dinov2l_lora_s{seed}_final.pt"
