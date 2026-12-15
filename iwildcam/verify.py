@@ -64,7 +64,9 @@ def main() -> int:
         return 1
     failed = 0
     burst_scores = {}
-    print(f"{'predictions':<42} {'photos':>7}  {'per image':>9}  {'per burst':>9}  recorded")
+    labels = {"id_test": "ID Test", "test": "OOD Test", "val": "OOD Validation"}
+    print("Verification of saved predictions\n")
+    print(f"{'Split':<16} {'Photos':>7}  {'Per image':>9}  {'Per burst':>9}  Status")
     for path in files:
         match = re.fullmatch(r"(.+?)_(val|test|id_test)(_reproduced)?\.csv\.gz", path.name)
         if match is None:
@@ -77,19 +79,23 @@ def main() -> int:
         if reference is None:
             status = "nothing recorded"
         elif all(abs(scores[k] - reference[k]) <= TOLERANCE for k in ("per_image", "per_burst")):
-            status = f"{reference['per_image']:.4f} · {reference['per_burst']:.4f}  OK"
+            status = "OK"
         else:
-            status = f"{reference['per_image']:.4f} · {reference['per_burst']:.4f}  MISMATCH"
+            status = (f"MISMATCH (recorded per image: {reference['per_image']:.4f}, "
+                      f"per burst: {reference['per_burst']:.4f})")
             failed += 1
-        print(f"{path.name:<42} {n:>7}  {scores['per_image']:>9.4f}  {scores['per_burst']:>9.4f}  {status}")
+        if match[3] or name != "dinov2l_lda_cam_top3":
+            status += f"  [{path.name}]"
+        print(f"{labels[part]:<16} {n:>7}  {scores['per_image']:>9.4f}  {scores['per_burst']:>9.4f}  {status}")
         if name == "dinov2l_lda_cam_top3" and not match[3] and part in ("test", "id_test"):
             burst_scores[part] = scores["per_burst"]
 
     if len(burst_scores) == 2:
         print("\nTest macro-F1 after burst voting")
-        print(f"{'Model':<28} {'Unseen cameras (OOD)':>20}  {'Seen cameras (ID)':>17}")
-        print(f"{'ResNet-50 (paper)':<28} {0.515:>20.3f}  {0.712:>17.3f}")
-        print(f"{'Ours (saved predictions)':<28} {burst_scores['test']:>20.3f}  {burst_scores['id_test']:>17.3f}")
+        print(f"{'Model':<20} {'Unseen cameras (OOD)':>20}  {'Seen cameras (ID)':>17}")
+        print(f"{'ResNet-50 baseline':<20} {0.515:>20.3f}  {0.712:>17.3f}")
+        print(f"{'Ours':<20} {burst_scores['test']:>20.3f}  {burst_scores['id_test']:>17.3f}")
+        print("Baseline scores are from the paper.")
     return 1 if failed else 0
 
 
