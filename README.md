@@ -56,7 +56,7 @@ uv sync --extra dev
 uv run pytest tests -q        # checks the split, the metrics, the ledger; no data needed
 ```
 
-On Linux this installs PyTorch 2.6 with CUDA 12.4; elsewhere the default PyPI wheels.
+On Linux this installs PyTorch 2.7.1 with CUDA 12.8 (NVIDIA driver 570 or newer); elsewhere the default PyPI wheels.
 
 ## Verify the paper's numbers (seconds, CPU, no data)
 
