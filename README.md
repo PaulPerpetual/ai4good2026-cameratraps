@@ -94,7 +94,7 @@ committed numbers.
    ```
 2. The MegaDetector v5a detections we used, `md-v5a.json`, from this repository's release:
    ```bash
-   curl -L -o data/md-v5a.json TODO_RELEASE_URL
+   curl -L -o data/md-v5a.json https://github.com/PaulPerpetual/ai4good2026-cameratraps/releases/download/data-v1/md-v5a.json
    ```
    The pipeline warns if the file's sha256 differs from the one our results were computed with.
 
