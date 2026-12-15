@@ -1,0 +1,124 @@
+{
+  "source_final_config": "/zfs/ai4good/groups/camera-traps/users/paul/consolidated/configs/final/dinov2l_lda_cam.json",
+  "evaluation_config": "/zfs/ai4good/groups/camera-traps/users/paul/consolidated/configs/final/dinov2l_lda_cam_top3_eval.json",
+  "backbone": "dinov2l",
+  "feature_view": "MegaDetector v5a crop",
+  "detector_min_confidence": 0.2,
+  "top_k_confidence_weighted_crops": 3,
+  "head": "camera-aware LDA",
+  "shrinkage_alpha": 0.01,
+  "camera_weight_lambda": 2,
+  "training_statistics": "fit independently on each protocol's train split only",
+  "runtime": {
+    "primary_feature_torch": "2.6.0+cu124",
+    "extra_crop_torch": "2.7.1+cu128",
+    "extra_crop_cuda": "12.8",
+    "gpu": "NVIDIA RTX PRO 5000 Blackwell",
+    "note": "Primary vectors were reused; missing extra-crop vectors were generated in the isolated Blackwell-compatible runtime."
+  },
+  "feature_cache": {
+    "primary": "/zfs/ai4good/groups/camera-traps/features/dinov2_vitl14_reg_448_crop",
+    "official_ood_test": "/zfs/ai4good/groups/camera-traps/features/dinov2_vitl14_reg_448_crop_test",
+    "additional_crop_cache": "/home/c/junwu/.cache/iwildcam/dinov2l_lda_cam_top3"
+  },
+  "official_validation": {
+    "per_image": 0.8012515740358332,
+    "per_burst": 0.9334353534791074,
+    "ci95": {
+      "per_image": {
+        "point": 0.8012515740358332,
+        "low": 0.7454195853535532,
+        "high": 0.8827195011108783,
+        "share_above_0": 1.0
+      },
+      "per_burst": {
+        "point": 0.9334353534791074,
+        "low": 0.8685529493748523,
+        "high": 0.9691954299561031,
+        "share_above_0": 1.0
+      }
+    }
+  },
+  "protocols": {
+    "official_ood": {
+      "train": {
+        "images": 85265,
+        "bursts": 6770,
+        "cameras": 216
+      },
+      "val": {
+        "images": 14652,
+        "bursts": 1109,
+        "cameras": 32
+      },
+      "test": {
+        "images": 27764,
+        "bursts": 1774,
+        "cameras": 46
+      },
+      "train_test_overlap": {
+        "images": 0,
+        "bursts": 0,
+        "cameras": 0
+      },
+      "scores": {
+        "per_image": 0.7422306183436678,
+        "per_burst": 0.9154245575384382,
+        "ci95": {
+          "per_image": {
+            "point": 0.7422306183436678,
+            "low": 0.7024617453785169,
+            "high": 0.778246458421881,
+            "share_above_0": 1.0
+          },
+          "per_burst": {
+            "point": 0.9154245575384382,
+            "low": 0.8621951981371837,
+            "high": 0.9464826817989684,
+            "share_above_0": 1.0
+          }
+        }
+      }
+    },
+    "random_burst": {
+      "train": {
+        "images": 86804,
+        "bursts": 6514,
+        "cameras": 282
+      },
+      "val": {
+        "images": 15340,
+        "bursts": 1213,
+        "cameras": 217
+      },
+      "test": {
+        "images": 25537,
+        "bursts": 1926,
+        "cameras": 242
+      },
+      "train_test_overlap": {
+        "images": 0,
+        "bursts": 0,
+        "cameras": 230
+      },
+      "scores": {
+        "per_image": 0.775001154326499,
+        "per_burst": 0.9270052817298615,
+        "ci95": {
+          "per_image": {
+            "point": 0.775001154326499,
+            "low": 0.7318087999846248,
+            "high": 0.7860746732105124,
+            "share_above_0": 1.0
+          },
+          "per_burst": {
+            "point": 0.9270052817298615,
+            "low": 0.8985604123119634,
+            "high": 0.946079075296909,
+            "share_above_0": 1.0
+          }
+        }
+      }
+    }
+  }
+}
