@@ -43,11 +43,15 @@ Our pipeline assigns one species label to each burst in four steps.
 After burst voting, our pipeline achieved a test macro-F1 of **0.927 on seen cameras**
 and **0.915 on unseen cameras**. ResNet-50 scored 0.712 and 0.515, respectively.
 
-| Model | Unseen cameras (OOD) | Seen cameras (ID) |
-|:---|---:|---:|
-| ResNet-50 baseline | 0.515 | 0.712 |
-| **Ours** | **0.915** | **0.927** |
+Test macro-F1:
 
+| Model | Unseen cameras (OOD), per image | Unseen cameras (OOD), per burst | Seen cameras (ID), per image | Seen cameras (ID), per burst |
+|:---|---:|---:|---:|---:|
+| ResNet-50 baseline | 0.405 | 0.515 | 0.618 | 0.712 |
+| **Ours** | **0.742** | **0.915** | **0.775** | **0.927** |
+
+*Per image* scores each photo's own prediction. *Per burst* scores the photos after the
+detector-weighted burst vote, which gives every photo in a burst the burst's winning species.
 The OOD test covers 46 cameras excluded from training. The ID test uses new bursts
 from familiar cameras. The baseline is the mean of three runs.
 
