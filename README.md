@@ -169,13 +169,6 @@ under `experiments/`. The ResNet-50 baseline is the course starter code on
 [`main`](https://github.com/PaulPerpetual/ai4good2026-cameratraps/tree/main):
 `uv run python -m iwildcam.train --config configs/reference.yaml`.
 
-## Who did what
-
-Pia: MegaDetector crops and top-3 pooling. Georgios: the shared feature code and the
-camera-aware discriminant. Georgios and Paul: backbone comparison. Paul: detector-weighted burst vote, the protocol, ledger and
-pipeline. Shayan: camera-wise folds. Junjie: copy-paste augmentation (on `consolidated`).
-<!-- TODO(team): check and complete. -->
-
 ## AI use
 
 <!-- TODO(Paul): the course asks for an AI-use section here. Draft: -->
