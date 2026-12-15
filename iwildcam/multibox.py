@@ -2,8 +2,8 @@
 
 A photo with several qualifying animal boxes (confidence >= 0.2) is described by the
 detector-confidence-weighted mean of the features of its top k crops. Because the LDA head
-is linear, this gives the same scores as averaging the head's scores over the crops. Training
-still uses only the best crop. Features of the extra crops are computed on first use (this
+is linear, this gives the same scores as averaging the head's scores over the crops. The
+pipeline pools the training photos the same way before fitting the head. Features of the extra crops are computed on first use (this
 needs the original JPEGs and, in practice, a GPU) and cached next to the feature store.
 """
 import hashlib

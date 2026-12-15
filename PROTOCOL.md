@@ -16,18 +16,19 @@ at the bottom.
 
 ## 2. Input: the animal crop
 
-Training uses the most confident MegaDetector **v5a** animal box with confidence ≥ 0.2, made square in pixels,
+The crop is the most confident MegaDetector **v5a** animal box with confidence ≥ 0.2, made square in pixels,
 15% padding per side, shifted to stay inside the frame, cut from the original. Below 0.2 or
 no box: the whole frame. (`iwildcam/crops.py`; boxes: Pia's v5a run, `data/md-v5a.json`.)
 
-At prediction time the standard pipeline combines the top k qualifying animal crops. The standard limit is `TOP_K_CROPS = 3` in `iwildcam/protocol.py`.
-Detector confidence weights each crop's species scores. With linear LDA heads,
-scoring the weighted mean of the features gives the same weighted mean score.
-One frame still contributes one species prediction to the burst vote. Zero qualifying
-boxes use the whole frame. The first run needs originals and a CUDA backbone to
-extract missing additional crops. Later runs reuse them from the feature store.
-Training always uses the original best-box features. Historical frozen runs retain
-their recorded best-box protocol.
+Top-k pooling: every photo, training photos included, is described by the
+detector-confidence-weighted mean of the features of its top k qualifying animal crops
+(`TOP_K_CROPS = 3` in `iwildcam/protocol.py`; `iwildcam/multibox.py`). The head is fit on these
+pooled features and predicts from them. With a linear LDA head, scoring the weighted mean of
+the features gives the weighted mean of the per-crop scores. One frame still contributes one
+species prediction to the burst vote. Zero or one qualifying box: the frame's single feature.
+The extra crops are embedded on first use (originals and, in practice, a GPU needed) and cached
+next to the feature store. Configurations frozen without `crop_prediction` (e.g.
+`dinov2l_lda_cam.json`) use the best crop only.
 
 Why: cropping is the single largest gain we measured that is not a backbone change. Pia,
 ResNet-50 end to end: whole frame 0.418 → crop 0.503 (test, 3 seeds). Shayan: the cost of an
@@ -124,3 +125,4 @@ long-tail and calibration follow-ups, the cost of a new camera) are on the branc
   which for DINOv2-L would pick shrinkage 0.3 / camera weight 16 instead of 0.01 / 2).
 
 - 2026-12-06: Standard crop inference pools the three highest-confidence qualifying animal boxes.
+- 2026-12-15: The pipeline fits the head on the pooled features too, as the scored test run (`dinov2l_lda_cam_top3`, 10 Dec) did.

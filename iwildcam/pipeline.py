@@ -68,10 +68,8 @@ def labelled(backbone: str, view: str):
                      detector_confidence(rows.file_name))
 
 
-def cross_validate(x, y, cam, burst, conf, train, grid, inference_x=None) -> dict:
+def cross_validate(x, y, cam, burst, conf, train, grid) -> dict:
     """Mean per-image and per-burst macro F1 over the camera-wise folds, for every setting."""
-    if inference_x is None:
-        inference_x = x
     fold = fold_of(cam)
     settings = list(itertools.product(grid["shrinkage"], grid["camera_weight"]))
     scores = {s: [] for s in settings}
@@ -79,7 +77,7 @@ def cross_validate(x, y, cam, burst, conf, train, grid, inference_x=None) -> dic
         fit, held = train & (fold != f), train & (fold == f)
         stats = lda.statistics(x[fit], y[fit], cam[fit], burst[fit])
         for s, w in settings:
-            pred = lda.classifier(stats, s, w).predict(inference_x[held])
+            pred = lda.classifier(stats, s, w).predict(x[held])
             scores[(s, w)].append(metrics.score(y[held], pred, burst[held], conf[held]))
         print(f"  fold {f + 1}/{N_CV_FOLDS}", flush=True)
     return {s: {k: float(np.mean([r[k] for r in v])) for k in ("per_image", "per_burst")} for s, v in scores.items()}
@@ -99,14 +97,16 @@ def select(config_path: Path) -> dict:
     train = (rows.official_ood == "train").to_numpy()
     val = (rows.official_ood == "val").to_numpy()
 
-    inference_x = prediction_features(config["backbone"], config["view"], "trainval", rows, x)
-    table = cross_validate(x, y, cam, burst, conf, train, config["grid"], inference_x)
+    # Top-k crop pooling applies to every photo, the training photos included: the head is fit
+    # on the same pooled features it predicts from (as in the scored test run, 10 Dec).
+    x = prediction_features(config["backbone"], config["view"], "trainval", rows, x)
+    table = cross_validate(x, y, cam, burst, conf, train, config["grid"])
     for (s, w), r in sorted(table.items(), key=lambda kv: -kv[1]["per_image"])[:5]:
         print(f"  shrinkage {s:<5} camera_weight {w:<3} CV {r['per_image']:.4f} · {r['per_burst']:.4f}")
     shrinkage, camera_weight = max(table, key=lambda s: table[s]["per_image"])
 
     classifier = lda.fit(x[train], y[train], cam[train], burst[train], shrinkage, camera_weight)
-    val_pred = classifier.predict(inference_x[val])
+    val_pred = classifier.predict(x[val])
     val_scores = with_intervals(y[val], val_pred, cam[val], burst[val], conf[val])
     write_predictions(f"{config['name']}_val", rows[val], val_pred, conf[val])
     final = {"name": config["name"], "backbone": config["backbone"], "view": config["view"],
@@ -139,7 +139,6 @@ def test(config_path: Path, reproduce: bool = False) -> dict:
     rows, x, (y, cam, burst, conf) = labelled(final["backbone"], final["view"])
     train = (rows.official_ood == "train").to_numpy()
     val = (rows.official_ood == "val").to_numpy()
-    classifier = lda.fit(x[train], y[train], cam[train], burst[train], final["shrinkage"], final["camera_weight"])
     # Older frozen configurations reproduce the historical best-box evaluation.
     k = 1
     if "crop_prediction" in final:
@@ -147,8 +146,9 @@ def test(config_path: Path, reproduce: bool = False) -> dict:
         if match is None:
             raise ValueError(f"Unknown frozen crop prediction rule: {final['crop_prediction']}")
         k = int(match.group(1))
-    inference_x = prediction_features(final["backbone"], final["view"], "trainval", rows, x, k=k)
-    val_pred = classifier.predict(inference_x[val])
+    x = prediction_features(final["backbone"], final["view"], "trainval", rows, x, k=k)
+    classifier = lda.fit(x[train], y[train], cam[train], burst[train], final["shrinkage"], final["camera_weight"])
+    val_pred = classifier.predict(x[val])
     check = metrics.score(y[val], val_pred, burst[val], conf[val])
     tolerance = REPRODUCE_TOLERANCE if reproduce else TOLERANCE
     for key, v in final["official_val"].items():

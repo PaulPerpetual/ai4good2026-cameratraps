@@ -17,8 +17,9 @@ macro F1 in this setting (0.628 on seen cameras, 0.401 on new ones).
 Our method is accurate overall and generalises well to new cameras. It trains no network:
 
 1. **Crop.** MegaDetector v5a finds the animal; we classify a square crop around it, cut from
-   the full-resolution photo (whole frame if no box reaches confidence 0.2). At prediction time
-   the features of up to three animal crops are averaged, weighted by detector confidence.
+   the full-resolution photo (whole frame if no box reaches confidence 0.2). Each photo is then
+   described by the features of up to three animal crops, averaged with detector-confidence
+   weights, for training and prediction alike.
 2. **Freeze.** A frozen DINOv2 ViT-L/14 (with registers, 448 px) turns each crop into a
    2048-d feature: class token and mean patch token.
 3. **Camera-aware linear discriminant.** A shrinkage LDA whose covariance also counts how
@@ -134,7 +135,7 @@ iwildcam/
   crops.py        MegaDetector boxes, crop rule, detector confidence
   backbones.py    frozen DINOv2-L
   store.py        feature store: which photos, reading and writing features
-  multibox.py     top-3 crop pooling at prediction time
+  multibox.py     top-3 crop pooling
   folds.py        camera-wise CV folds (data/camera_folds.csv)
   lda.py          plain and camera-aware linear discriminant
   metrics.py      macro F1, detector-weighted burst vote, camera bootstrap
