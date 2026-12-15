@@ -110,7 +110,9 @@ uv run python -m iwildcam.pipeline configs/dinov2l_lda_cam.yaml --reproduce
 
 `--reproduce` refits the frozen configuration `configs/final/dinov2l_lda_cam_top3.json`,
 checks official validation, scores the test cameras and compares with the ledger. It prints
-`REPRODUCED` or exits with an error. The first run also embeds the extra animal crops for
+both numbers and `REPRODUCED` if they agree within 0.01 macro F1, or exits with an error.
+Features are computed in float16, so another GPU or PyTorch build changes a few predictions
+and the last digits; `verify` checks the committed predictions exactly. The first run also embeds the extra animal crops for
 top-3 pooling and caches them in the feature store.
 
 Without a CUDA GPU the same commands run on CPU, but feature extraction then takes days.

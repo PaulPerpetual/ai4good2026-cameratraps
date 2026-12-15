@@ -42,8 +42,10 @@ def prediction_features(backbone, view, cameras, rows, primary, k=TOP_K_CROPS):
     if not records:
         return primary
     folder = store.folder(backbone, cameras, view)
-    cache = folder / "extra_crops_v1"
-    cache.mkdir(exist_ok=True)
+    # IWILDCAM_EXTRA_CROPS: another folder of cached extra-crop features (same file names),
+    # e.g. the exact vectors a committed test score was computed with.
+    cache = Path(os.environ.get("IWILDCAM_EXTRA_CROPS", folder / "extra_crops_v1"))
+    cache.mkdir(parents=True, exist_ok=True)
     manifest = (folder / "manifest.json").read_bytes()
     model = None
     for start in range(0, len(records), 256):
