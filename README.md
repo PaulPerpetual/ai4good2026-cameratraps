@@ -36,15 +36,19 @@ folds of the training cameras. The test cameras are scored once, through a ledge
 
 ## Results
 
-Macro F1 over the species present, per image · per burst (after the vote), official OOD split.
+Macro F1 over the species present, per image · per burst (after the vote). "New cameras" is the
+official OOD test split (46 cameras never seen in training); "seen cameras" is the in-distribution
+`random_burst` split, fit and scored with the same frozen settings.
 
-| | camera-wise CV (train cameras) | official val (32 cameras) | **test (46 new cameras)** |
+| | official val (32 cameras) | **test, new cameras** | test, seen cameras |
 |---|---|---|---|
-| ResNet-50 baseline (course starter, 3 seeds) | | | 0.405 · 0.515 |
-| Ours, best crop only (`dinov2l_lda_cam`) | 0.707 · 0.898 | 0.795 · 0.933 | TODO |
-| **Ours, top-3 crops (`dinov2l_lda_cam_top3`)** | TODO | TODO | **TODO** |
+| ResNet-50 baseline (course starter, 3 seeds) | | 0.405 · 0.515 | 0.618 · 0.711 |
+| **Ours (`dinov2l_lda_cam_top3`)** | 0.801 · 0.933 | **0.742 · 0.915** | 0.775 · 0.927 |
 
-<!-- TODO(Paul): fill from configs/final/*.json and results/test_ledger.jsonl, same numbers as the paper. -->
+Settings (shrinkage 0.01, camera weight 2) were chosen by 5-fold camera-wise CV on the training
+cameras (best-crop features: 0.707 · 0.898).
+
+<!-- TODO(Paul): check against the paper's tables. -->
 
 ## Install
 
@@ -65,8 +69,8 @@ On Linux this installs PyTorch 2.7.1 with CUDA 12.8 (NVIDIA driver 570 or newer)
 uv run python -m iwildcam.verify
 ```
 
-`results/predictions/` holds our prediction for every validation and test photo, with the
-photo's vote weight. `verify` takes the true species and bursts from the shipped metadata
+`results/predictions/` holds our prediction for every validation and test photo (new cameras
+and seen cameras), with the photo's vote weight. `verify` takes the true species and bursts from the shipped metadata
 (`data/metadata.csv.gz`), recomputes macro F1 per image and per burst, and checks the result
 against the numbers recorded in `results/test_ledger.jsonl` and `configs/final/`.
 
@@ -110,7 +114,8 @@ uv run python -m iwildcam.pipeline configs/dinov2l_lda_cam.yaml --reproduce
 ```
 
 `--reproduce` refits the frozen configuration `configs/final/dinov2l_lda_cam_top3.json`,
-checks official validation, scores the test cameras and compares with the ledger. It prints
+checks official validation, scores the test cameras (and the in-distribution split) and compares
+with the committed results. It prints
 both numbers and `REPRODUCED` if they agree within 0.01 macro F1, or exits with an error.
 Features are computed in float16, so another GPU or PyTorch build changes a few predictions
 and the last digits; `verify` checks the committed predictions exactly. The first run also embeds the extra animal crops for

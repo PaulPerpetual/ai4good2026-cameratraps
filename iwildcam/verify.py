@@ -6,8 +6,9 @@ Needs no images, features, detections or GPU. For every predictions file in
 results/predictions/ (one row per photo: the predicted species and the photo's vote weight),
 it takes the true species and the burst of each photo from data/metadata.csv.gz, recomputes
 macro F1 per image and after the detector-weighted burst vote, and compares the result with
-the number recorded when the predictions were made: the test ledger for test, the frozen
-config in configs/final/ for official validation.
+the number recorded when the predictions were made: the test ledger for test (new cameras),
+the frozen config in configs/final/ for official validation, and the in-distribution score
+(random_burst split, seen cameras) committed with the config.
 
 What this does not check: that the predictions come from the method. For that, run the whole
 pipeline (README.md, "Reproduce from scratch").
@@ -39,7 +40,7 @@ def rescore(path) -> tuple[dict, int, set]:
     assert not np.isnan(predicted.astype(float)).any(), f"{path.name}: unknown species name"
     scores = metrics.score(y, predicted.astype(int), truth.burst_id.to_numpy(),
                            predictions.detector_confidence.to_numpy())
-    return scores, len(predictions), set(truth[SPLIT])
+    return scores, len(predictions), {(fold, part) for fold in (SPLIT, "random_burst") for part in set(truth[fold])}
 
 
 def recorded(name: str, part: str) -> dict | None:
@@ -49,6 +50,9 @@ def recorded(name: str, part: str) -> dict | None:
         return None
     if part == "val":
         return json.loads(final.read_text())["official_val"]
+    if part == "id_test":
+        from iwildcam.pipeline import in_distribution_reference
+        return in_distribution_reference(final)
     entry = ledger.scored(final)
     return entry["scores"] if entry else None
 
@@ -61,12 +65,13 @@ def main() -> int:
     failed = 0
     print(f"{'predictions':<42} {'photos':>7}  {'per image':>9}  {'per burst':>9}  recorded")
     for path in files:
-        match = re.fullmatch(r"(.+)_(val|test)(_reproduced)?\.csv\.gz", path.name)
+        match = re.fullmatch(r"(.+?)_(val|test|id_test)(_reproduced)?\.csv\.gz", path.name)
         if match is None:
             continue
         name, part = match[1], match[2]
         scores, n, splits = rescore(path)
-        assert splits == {"test" if part == "test" else "val"}, f"{path.name} holds photos of {splits}"
+        fold, side = {"val": (SPLIT, "val"), "test": (SPLIT, "test"), "id_test": ("random_burst", "test")}[part]
+        assert {s for f, s in splits if f == fold} == {side}, f"{path.name} holds {fold} photos of {splits}"
         reference = recorded(name, part)
         if reference is None:
             status = "nothing recorded"

@@ -32,6 +32,7 @@ import sys
 from pathlib import Path
 
 import numpy as np
+import pandas as pd
 import yaml
 
 from iwildcam import ledger, lda, metrics, store
@@ -163,26 +164,67 @@ def test(config_path: Path, reproduce: bool = False) -> dict:
                                test_rows.burst_id.to_numpy(), detector_confidence(test_rows.file_name))
     test_pred = classifier.predict(test_x)
     scores = with_intervals(ty, test_pred, tcam, tburst, tconf)
+
+    # The in-distribution reference: the same frozen settings fit and scored on the
+    # random_burst split (seen cameras), which mixes train/val/test cameras of official_ood.
+    both = pd.concat([rows, test_rows], ignore_index=True)
+    both_x = np.concatenate([x, test_x])
+    fold = random_burst_fold(both.file_name)
+    id_train, id_test = fold == "train", fold == "test"
+    by, bcam, bburst = (both.y.to_numpy().astype(int), both.location.to_numpy(), both.burst_id.to_numpy())
+    bconf = np.concatenate([conf, tconf])
+    id_classifier = lda.fit(both_x[id_train], by[id_train], bcam[id_train], bburst[id_train],
+                            final["shrinkage"], final["camera_weight"])
+    id_pred = id_classifier.predict(both_x[id_test])
+    id_scores = with_intervals(by[id_test], id_pred, bcam[id_test], bburst[id_test], bconf[id_test])
+
     # A reproduction keeps the committed predictions and writes its own next to them.
     # Files are named after configs/final/<name>.json, which verify reads them against.
     suffix = "_reproduced" if reproduce and (PREDICTIONS / f"{config['name']}_test.csv.gz").exists() else ""
     write_predictions(f"{config['name']}_val{suffix}", rows[val], val_pred, conf[val])
     write_predictions(f"{config['name']}_test{suffix}", test_rows, test_pred, tconf)
-    print(json.dumps(scores, indent=2))
+    write_predictions(f"{config['name']}_id_test{suffix}", both[id_test], id_pred, bconf[id_test])
+    print(json.dumps({"official_ood": scores, "random_burst": id_scores}, indent=2))
     if not reproduce:
-        ledger.record(final_path, scores)
-        _log({"event": "test", "name": final["name"], "scores": scores})
+        ledger.record(final_path, {**scores, "in_distribution": id_scores})
+        _log({"event": "test", "name": final["name"], "scores": scores, "in_distribution": id_scores})
         return scores
 
-    committed = ledger.scored(final_path)["scores"]
-    ok = all(abs(scores[key] - committed[key]) <= tolerance for key in ("per_image", "per_burst"))
-    for key in ("per_image", "per_burst"):
-        print(f"test {key}: reproduced {scores[key]:.4f}, committed {committed[key]:.4f}, "
-              f"difference {scores[key] - committed[key]:+.4f}")
+    ok = compare("test (new cameras)", scores, ledger.scored(final_path)["scores"], tolerance)
+    reference = in_distribution_reference(final_path)
+    if reference is None:
+        print("in-distribution: nothing committed to compare with")
+    else:
+        ok &= compare("in-distribution test", id_scores, reference, tolerance)
     print(f"REPRODUCED (within {tolerance})" if ok else "DOES NOT MATCH the committed test result")
     if not ok:
         sys.exit(1)
     return scores
+
+
+def compare(what: str, scores: dict, committed: dict, tolerance: float) -> bool:
+    for key in ("per_image", "per_burst"):
+        print(f"{what} {key}: reproduced {scores[key]:.4f}, committed {committed[key]:.4f}, "
+              f"difference {scores[key] - committed[key]:+.4f}")
+    return all(abs(scores[key] - committed[key]) <= tolerance for key in ("per_image", "per_burst"))
+
+
+def random_burst_fold(file_names) -> np.ndarray:
+    task = load_task(require_files=False).df.set_index("file_name")
+    return task.random_burst.reindex(list(file_names)).to_numpy()
+
+
+def in_distribution_reference(final_path: Path) -> dict | None:
+    """The committed in-distribution test score of a frozen config: in its ledger entry, or
+    (for the run of 10 Dec, made with scripts outside this branch) in
+    results/dual_protocol_<name>.json."""
+    entry = ledger.scored(final_path)
+    if entry and "in_distribution" in entry["scores"]:
+        return entry["scores"]["in_distribution"]
+    report = REPO / "results" / f"dual_protocol_{final_path.stem}.json"
+    if report.exists():
+        return json.loads(report.read_text())["protocols"]["random_burst"]["scores"]
+    return None
 
 
 def write_predictions(name: str, rows, predicted, confidence) -> None:

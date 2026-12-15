@@ -75,6 +75,6 @@ def test_verify_rescores_predictions_from_the_metadata(tmp_path, monkeypatch):
     scores, n, splits = verify.rescore(path)
     assert scores["per_image"] == 1.0
     assert 0.99 < scores["per_burst"] < 1.0        # a few bursts hold two species; the vote picks one
-    assert n == len(val) and splits == {"val"}
+    assert n == len(val) and ("official_ood", "val") in splits
     monkeypatch.setattr(verify, "PREDICTIONS", tmp_path)
     assert verify.main() == 0                      # nothing recorded for "x" is not a failure
