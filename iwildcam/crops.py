@@ -5,6 +5,7 @@ the rule itself matches Paul's linprobe.py, so every cached feature uses the sam
 """
 from __future__ import annotations
 
+import hashlib
 import json
 from functools import lru_cache
 
@@ -15,6 +16,12 @@ from torch.utils.data import Dataset
 
 from iwildcam.data import load_task
 from iwildcam.protocol import CROP_PADDING, DETECTIONS, MIN_DETECTION_CONFIDENCE, ORIGINALS
+
+
+def sha256_of_detections() -> str:
+    if not DETECTIONS.exists():
+        raise FileNotFoundError(f"no MegaDetector detections at {DETECTIONS}; see README.md, 'Data'")
+    return hashlib.sha256(DETECTIONS.read_bytes()).hexdigest()
 
 
 @lru_cache(maxsize=1)

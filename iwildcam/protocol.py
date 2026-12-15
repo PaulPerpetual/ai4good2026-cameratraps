@@ -9,14 +9,34 @@ import os
 from pathlib import Path
 
 # ---------------------------------------------------------------------------------------
-# Where things live (vinzant). Override GROUP with IWILDCAM_GROUP to run elsewhere.
+# Where things live. By default everything sits inside the repository:
+#
+#   data/iwildcam/train/   the full-resolution JPEGs from the Kaggle archive (its train/ folder)
+#   data/md-v5a.json       MegaDetector v5a detections for those JPEGs
+#   features/              the feature store (scripts/extract_features.py writes it)
+#
+# Each can be moved with an environment variable. On the course GPU node, setting
+# IWILDCAM_GROUP=/zfs/ai4good/groups/camera-traps gives the layout we used there.
 # ---------------------------------------------------------------------------------------
-GROUP = Path(os.environ.get("IWILDCAM_GROUP", "/zfs/ai4good/groups/camera-traps"))
-ORIGINALS = GROUP / "raw" / "train"          # full-resolution JPEGs (train and test), read only
-FEATURE_STORE = GROUP / "features"           # one folder per (backbone, size, view, cameras)
 REPO = Path(__file__).resolve().parent.parent
+_GROUP = os.environ.get("IWILDCAM_GROUP")
+
+
+def _where(variable: str, local: Path, on_group: str) -> Path:
+    if variable in os.environ:
+        return Path(os.environ[variable]).expanduser()
+    return Path(_GROUP) / on_group if _GROUP else local
+
+
+ORIGINALS = _where("IWILDCAM_IMAGES", REPO / "data" / "iwildcam" / "train", "raw/train")
+DETECTIONS = _where("IWILDCAM_DETECTIONS", REPO / "data" / "md-v5a.json",
+                    "pdelap-background-20261018/data/md-v5a.json")
+FEATURE_STORE = _where("IWILDCAM_FEATURES", REPO / "features", "features")
 TEST_LEDGER = REPO / "results" / "test_ledger.jsonl"
+PREDICTIONS = REPO / "results" / "predictions"
 CAMERA_FOLDS = REPO / "data" / "camera_folds.csv"
+# sha256 of the detections file every committed result was computed with.
+DETECTIONS_SHA256 = "98e5b5597b371d627ae549a5d9f6d20834632a0348db131ef955e37da5b14daf"
 
 # ---------------------------------------------------------------------------------------
 # Split. The official out-of-distribution split: 216 train / 32 val / 46 test cameras.
@@ -31,7 +51,6 @@ CV_SEED = 0
 # original. Below 0.2 (or no box): the whole frame.
 # ---------------------------------------------------------------------------------------
 DETECTOR = "md5a"
-DETECTIONS = GROUP / "pdelap-background-20261018" / "data" / "md-v5a.json"
 TOP_K_CROPS = 3
 MIN_DETECTION_CONFIDENCE = 0.2
 CROP_PADDING = 0.15

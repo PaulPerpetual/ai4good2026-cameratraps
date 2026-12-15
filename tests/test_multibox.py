@@ -19,7 +19,7 @@ def test_weighted_features_match_crop_scores_and_reuse_cache(monkeypatch, tmp_pa
         monkeypatch.setattr(multibox.store, "folder", lambda *args: tmp_path)
         (tmp_path / "manifest.json").write_text("{}")
         monkeypatch.setitem(multibox.REGISTRY, "fake", SimpleNamespace(
-            load=lambda: (SimpleNamespace(cuda=lambda: None), None)))
+            load=lambda: (SimpleNamespace(to=lambda where: None), None)))
         extra = np.array([[1, 0], [0, 1], [2, 1]], dtype=np.float16)[:len(expected)]
 
         def extract(model, transform, chunk):

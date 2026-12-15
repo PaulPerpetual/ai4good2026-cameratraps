@@ -1,203 +1,186 @@
-> **Team branch `consolidated`.** One pipeline, one protocol: see [PROTOCOL.md](PROTOCOL.md).
->
-> - **Consolidated pipeline** (`iwildcam/pipeline.py`, one YAML per run): up to three MegaDetector v5a animal crops →
->   frozen DINOv2-L or BioCLIP 2 → confidence-weighted frame features → camera-aware LDA → detector-weighted
->   burst vote → macro F1 on camera-wise CV folds, official val, and test once (logged).
->   `uv run python -m iwildcam.pipeline configs/pipeline/dinov2l_lda_cam.yaml`
-> - **Separate experiments** (`experiments/<person_topic>/`): each person's work as it was, not yet
->   comparable to pipeline numbers. PROTOCOL.md section 8 says how each could join the pipeline.
->
-> The starter README follows unchanged.
+# Crop, Freeze, Vote: camera-trap species classification for new cameras
 
-# 🐆 Species classification on camera trap imagery
+AI4Good 2026, Group A (camera traps): Paul Grünenwald, Pia dela Paz, Shayan Sooratgar,
+Georgios Stratidis, Junjie Wu. Supervisor: Vivien Sainte Fare Garnot.
 
 ![Eight camera-trap photographs, one per species, each labelled with its species name and camera id](assets/species_gallery.jpg)
 
----
+## Overview
 
-## 📷 Introduction
+Camera traps photograph animals in bursts whenever a motion sensor fires, and someone has to
+say which species is in each photo. We classify the 60 species of
+[iWildCam 2020](https://arxiv.org/abs/2004.10340) and evaluate on the official
+out-of-distribution split: the 46 test cameras never appear in training, as when a field team
+puts up a camera at a new site. The course's ResNet-50 baseline loses about a third of its
+macro F1 in this setting (0.628 on seen cameras, 0.401 on new ones).
 
-Camera traps are now a common way to monitor biodiversity in remote places. A motion
-sensor triggers the camera, which captures a burst of images. Someone then has to go
-through those images and identify the species that set the camera off, and those
-identifications become the ecological statistics: which species live in a study area,
-and how many.
+Our method is accurate overall and generalises well to new cameras. It trains no network:
 
-In this project you will build deep learning models that automate the identification
-step. You will use the [iWildCam 2020](https://arxiv.org/abs/2004.10340) dataset: over 200,000 images from more than 300 
-camera traps, at sites in Central America, East Africa, South America and Southeast Asia, 
-labelled with a fine-grained taxonomy of 60 species.
+1. **Crop.** MegaDetector v5a finds the animal; we classify a square crop around it, cut from
+   the full-resolution photo (whole frame if no box reaches confidence 0.2). At prediction time
+   the features of up to three animal crops are averaged, weighted by detector confidence.
+2. **Freeze.** A frozen DINOv2 ViT-L/14 (with registers, 448 px) turns each crop into a
+   2048-d feature: class token and mean patch token.
+3. **Camera-aware linear discriminant.** A shrinkage LDA whose covariance also counts how
+   each species' mean moves from camera to camera, so the classifier relies less on what
+   changes with the camera.
+4. **Vote.** The photos of a burst vote on its species, each weighted by MegaDetector's
+   confidence that it shows an animal; the winner is given to every photo in the burst.
 
----
+The two LDA settings (shrinkage, camera weight) are chosen on 5 camera-wise cross-validation
+folds of the training cameras. The test cameras are scored once, through a ledger
+(`results/test_ledger.jsonl`). [PROTOCOL.md](PROTOCOL.md) gives every rule and the reasons.
 
-## 🎯 The challenge: camera generalisation
+![The split: 216 training cameras and 32 validation cameras feed the model, which is evaluated on 27,764 images from 46 cameras it has never seen](assets/transfer_task.png)
 
-The challenge here is generalising to a new camera. Your models are evaluated
-out-of-distribution: **every image in the test set comes from a camera that never appears
-in training.** The ResNet baseline loses about a third of its performance in this setting
-compared with one where it sees every camera at both training and test time (mF1-score: 62.8% → 40.1%).
+## Results
 
-That setting is the real use case — a field team installs a camera at a new spot and the
-model has to work there on day one. To help, you are allowed to use the empty images (the
-frames with no animal in them) from the test cameras. They carry no species label, so
-using them is unsupervised adaptation, not cheating.
+Macro F1 over the species present, per image · per burst (after the vote), official OOD split.
 
-![Schematic of the split: 216 training cameras and 32 validation cameras feed the model, which is evaluated on 27,764 images from 46 cameras it has never seen. Labelled images are drawn as photo frames with an animal in them, the 14,106 empty frames from those same cameras as blank frames that may still be used at training time](assets/transfer_task.png)
+| | camera-wise CV (train cameras) | official val (32 cameras) | **test (46 new cameras)** |
+|---|---|---|---|
+| ResNet-50 baseline (course starter, 3 seeds) | | | 0.405 · 0.515 |
+| Ours, best crop only (`dinov2l_lda_cam`) | 0.707 · 0.898 | 0.795 · 0.933 | TODO |
+| **Ours, top-3 crops (`dinov2l_lda_cam_top3`)** | TODO | TODO | **TODO** |
 
-Suggested directions to explore:
+<!-- TODO(Paul): fill from configs/final/*.json and results/test_ledger.jsonl, same numbers as the paper. -->
 
-- 🧠 Model architecture / foundation models
-- 🎨 Data preprocessing / augmentation
-- 🔄 Domain adaptation
-- ⚡ Test-time adaptation
+## Install
 
----
-
-## 🚀 Getting started
-
-### 📦 Data
-
-1. Get the dataset from [Kaggle](https://www.kaggle.com/c/iwildcam-2020-fgvc7). You will need an account and you will have to accept the competition rules (that does not mean you take part in it).
-You can laucnh the download directly in CLI from the cluster machine using the kaggle package (you will be prompted to log in and generate an api token, simply follow the instructions).
-```bash
-uv tool install kaggle # install package
-kaggle competitions download -c iwildcam-2020-fgvc7 -p PATH/TO/DATA/iWildCam2020
-# Adapt the data path
-```
-2. Unzip it.
-```bash
- unzip PATH/TO/DATA/iWildCam2020/iwildcam-2020-fgvc7.zip -d PATH/TO/DATA/
- iWildCam2020
- # Adapt the data path
-```
-3. Prepare it: `prepare.py` writes a copy of every image 448 pixels high, which is what
-   makes training fast enough to iterate on. You can revisit this choice later.
+Python 3.11 or 3.12 and [uv](https://docs.astral.sh/uv/getting-started/installation/).
 
 ```bash
-uv run python prepare.py --source PATH/TO/DATA/iWildCam2020 --height 448
+git clone https://github.com/PaulPerpetual/ai4good2026-cameratraps
+cd ai4good2026-cameratraps
+uv sync --extra dev
+uv run pytest tests -q        # checks the split, the metrics, the ledger; no data needed
 ```
 
-### 🔍 Data exploration
+On Linux this installs PyTorch 2.6 with CUDA 12.4; elsewhere the default PyPI wheels.
 
-`notebooks/01_data_explo.ipynb` is a tour of the dataset and the task. 
-`data/README.md` describes every shipped file and every metadata column.
-
-### 🏋️ Training code
-
-Once the data is prepared:
+## Verify the paper's numbers (seconds, CPU, no data)
 
 ```bash
-uv run python -m iwildcam.train --config configs/reference.yaml
+uv run python -m iwildcam.verify
 ```
 
-Each finished run appends one line to `results/runs.jsonl`. Once you have a few, flatten
-them into tables you can plot and compare:
+`results/predictions/` holds our prediction for every validation and test photo, with the
+photo's vote weight. `verify` takes the true species and bursts from the shipped metadata
+(`data/metadata.csv.gz`), recomputes macro F1 per image and per burst, and checks the result
+against the numbers recorded in `results/test_ledger.jsonl` and `configs/final/`.
+
+## Reproduce from scratch (GPU, about an hour)
+
+This recomputes every feature from the images and checks that validation and test give the
+committed numbers.
+
+### Data
+
+1. The images: the iWildCam 2020 archive from
+   [Kaggle](https://www.kaggle.com/c/iwildcam-2020-fgvc7) (accept the competition rules first).
+   It is large; check your free disk space.
+   ```bash
+   uv tool install kaggle
+   kaggle competitions download -c iwildcam-2020-fgvc7 -p data/
+   unzip -q data/iwildcam-2020-fgvc7.zip -d data/iwildcam      # gives data/iwildcam/train/*.jpg
+   ```
+2. The MegaDetector v5a detections we used, `md-v5a.json`, from this repository's release:
+   ```bash
+   curl -L -o data/md-v5a.json TODO_RELEASE_URL
+   ```
+   The pipeline warns if the file's sha256 differs from the one our results were computed with.
+
+The labels, bursts, split and camera folds ship in `data/` (see [data/README.md](data/README.md)).
+To keep the images, detections or features elsewhere, set `IWILDCAM_IMAGES`,
+`IWILDCAM_DETECTIONS` or `IWILDCAM_FEATURES`.
+
+### Run
 
 ```bash
-uv run python -m iwildcam.summarise
+bash scripts/reproduce.sh
 ```
 
-This writes `results/summary/runs.csv` (one row per run), `by_config.csv` (seeds averaged
-per setting, best first) and `per_class.csv` (F1 per species), and prints the by-config
-table. Runs that crashed are picked up from `logs/` and listed too, so a method that dies
-on some seeds does not quietly disappear.
+which runs
 
-You can start by replicating the baseline runs for the `random_burst` and `official_ood` splits :
-
-| split | model | pretrained | size | epochs | n_seeds | test_macro_f1_present_mean |
-|---|---|---|---|---|---|---|
-| random_burst | resnet50 | True | 448 | 12 | 3 | 0.6277 |
-| official_ood | resnet50 | True | 448 | 12 | 3 | 0.4005 |
-
----
-
-## 📋 The task in one page
-
-**Input**: one camera-trap JPEG.
-
-**Output**: one of **60 species** — every species with at least 10 images at at least 5
-distinct cameras. That leaves **127,681 labelled images** from 294 cameras, out of the
-201,399 rows in the metadata.
-
-**Splits** — pick one with `split:` in the config:
-
-| split | what it is | use it for |
-| --- | --- | --- |
-| `official_ood` | test = the 48 OOD test cameras | **the protocol.** Report this |
-| `random_burst` | in-distribution, whole bursts move together | the reference the gap is measured against |
-
-`official_ood` divides those images **85,265 train / 14,652 val / 27,764 test**, with no
-camera spanning train and test. You will count **46** test cameras, not 48: cameras 370
-and 489 have images, but every species at them falls outside the 60-class set, so nothing
-of theirs survives into the labelled task.
-
-**Metric**: `test_macro_f1_present` — macro F1 over the species the test cameras actually
-contain. Accuracy is reported alongside and is not the headline.
-
-**Also shipped**: **69,469 unlabelled empty frames**, 34% of the annotated images, reachable
-per camera through `unlabelled_frames(task, cameras=...)`. Using the ones from the *test*
-cameras is the point, not cheating — they carry no species label. Only **35 of the 48** test
-cameras have any, so 13 give you nothing. And a **taxonomy**, `data/taxonomy.csv`:
-60 species → 54 genera → 30 families → 11 orders.
-
----
-
-## 🗂️ Repository map
-
-```
-iwildcam/            the code you will modify
-  data.py            task loading, the class filter, the two folds, image reading
-  models.py          ResNetClassifier, features(), logits()
-  train.py           training loop, evaluation, CLI
-  train_utils.py     run keys, per-run log file, W&B, resume, config reading
-  summarise.py       flattens your runs into CSVs to analyse
-configs/             fast.yaml (resnet18 @224, iterate) and reference.yaml (resnet50 @448, report)
-tests/               the protocol as assertions — keep it green
-notebooks/           a guided tour of the data and the splits
-data/                metadata.csv.gz, taxonomy.csv, gps_locations.json, the 48 test cameras;
-                     the image folders land here after prepare.py (gitignored).
-                     data/README.md describes every file and every metadata column
-assets/              the figures on this page, and the script that rebuilds them
-results/             runs.jsonl (one line per completed run), preds/ (raw predictions)
-                     and summary/ (the CSVs summarise.py writes)
-prepare.py           resizes the downloaded archive into a folder of JPEGs; resumable
+```bash
+uv run python scripts/extract_features.py --cameras trainval    # DINOv2-L crop features, ~20 min on an L40S
+uv run python scripts/extract_features.py --cameras test
+uv run python -m iwildcam.pipeline configs/dinov2l_lda_cam.yaml --reproduce
 ```
 
----
+`--reproduce` refits the frozen configuration `configs/final/dinov2l_lda_cam_top3.json`,
+checks official validation, scores the test cameras and compares with the ledger. It prints
+`REPRODUCED` or exits with an error. The first run also embeds the extra animal crops for
+top-3 pooling and caches them in the feature store.
 
-## 🙏 Credits
+Without a CUDA GPU the same commands run on CPU, but feature extraction then takes days.
 
-The photographs were collected by field biologists working with the **Wildlife Conservation Society**, 
-released through the iWildCam competition series, and annotated by the people credited below. 
-Some camera locations are deliberately withheld or generalised as an anti-poaching measure.
+### Choosing the settings again
 
-**The dataset.** Sara Beery, Elijah Cole and Arvi Gjoka, *The iWildCam 2020 Competition
-Dataset*, 2020. [arXiv:2004.10340](https://arxiv.org/abs/2004.10340)
+`uv run python -m iwildcam.pipeline configs/dinov2l_lda_cam.yaml` reruns the
+cross-validation over the grid in the YAML file, reports official validation with
+camera-bootstrap intervals, and freezes the choice in `configs/final/<name>.json`. Give the
+run a new `name:` first: the committed configuration was scored on test and cannot be
+overwritten. `--test` scores a new frozen configuration on test, once.
 
-```bibtex
-@article{beery2020iwildcam,
-  title   = {The iWildCam 2020 Competition Dataset},
-  author  = {Beery, Sara and Cole, Elijah and Gjoka, Arvi},
-  journal = {arXiv preprint arXiv:2004.10340},
-  year    = {2020}
-}
+## Repository
+
+```
+iwildcam/
+  protocol.py     every fixed choice (paths, split, crop rule, k = 3 crops)
+  data.py         labelled task, 60 species, the official split (course starter code)
+  crops.py        MegaDetector boxes, crop rule, detector confidence
+  backbones.py    frozen DINOv2-L
+  store.py        feature store: which photos, reading and writing features
+  multibox.py     top-3 crop pooling at prediction time
+  folds.py        camera-wise CV folds (data/camera_folds.csv)
+  lda.py          plain and camera-aware linear discriminant
+  metrics.py      macro F1, detector-weighted burst vote, camera bootstrap
+  ledger.py       the only way to read labelled test features
+  pipeline.py     select on CV · score test once · reproduce
+  verify.py       rescore the committed predictions
+scripts/
+  extract_features.py   fill the feature store (resumable)
+  reproduce.sh          the three commands above
+configs/
+  dinov2l_lda_cam.yaml  the run: backbone, head, grid
+  final/                frozen settings chosen by CV
+results/
+  runs.jsonl            every pipeline run
+  test_ledger.jsonl     every test access and score
+  predictions/          per-photo predictions (val, test)
+tests/                  split, metrics, ledger, crop pooling, verify
 ```
 
-**The OOD split.** The 48 held-out test cameras and the out-of-distribution protocol come from
-WILDS: Pang Wei Koh, Shiori Sagawa, Henrik Marklund and 20 others, *WILDS: A Benchmark of
-in-the-Wild Distribution Shifts*, 2020.
-[arXiv:2012.07421](https://arxiv.org/abs/2012.07421)
+**Not in this branch.** The experiments that did not make the final method (background
+replacement and SAM cut-outs, copy-paste augmentation, LoRA and full fine-tuning, BioCLIP 2
+and DINOv3 backbones, long-tail and calibration follow-ups, the cost of a new camera) are on
+the branch [`consolidated`](https://github.com/PaulPerpetual/ai4good2026-cameratraps/tree/consolidated)
+under `experiments/`. The ResNet-50 baseline is the course starter code on
+[`main`](https://github.com/PaulPerpetual/ai4good2026-cameratraps/tree/main):
+`uv run python -m iwildcam.train --config configs/reference.yaml`.
 
-```bibtex
-@article{koh2021wilds,
-  title   = {{WILDS}: A Benchmark of in-the-Wild Distribution Shifts},
-  author  = {Koh, Pang Wei and Sagawa, Shiori and Marklund, Henrik and others},
-  journal = {arXiv preprint arXiv:2012.07421},
-  year    = {2020}
-}
-```
+## Who did what
 
-**The labels.** The species labels and sequence ids shipped here come from the 2022 iWildLife
-re-annotation of the same photographs, which corrected mistakes in the 2020 release. 
+Pia: MegaDetector crops and top-3 pooling. Georgios: the shared feature code and the
+camera-aware discriminant. Georgios and Paul: backbone comparison. Paul: detector-weighted burst vote, the protocol, ledger and
+pipeline. Shayan: camera-wise folds. Junjie: copy-paste augmentation (on `consolidated`).
+<!-- TODO(team): check and complete. -->
 
-Cite both papers in anything you publish or hand in from this project.
+## AI use
+
+<!-- TODO(Paul): the course asks for an AI-use section here. Draft: -->
+We used Claude (Anthropic) as a coding assistant while writing and reviewing the code in this
+repository, and to prepare this submission version (removing the exploratory experiments,
+making paths configurable, adding `verify` and `--reproduce`, writing this README). All
+results were produced by running the code ourselves.
+
+## Credits
+
+Images: the Wildlife Conservation Society, through the iWildCam competition series.
+Sara Beery, Elijah Cole and Arvi Gjoka, *The iWildCam 2020 Competition Dataset*,
+[arXiv:2004.10340](https://arxiv.org/abs/2004.10340). The OOD split: Koh et al., *WILDS: A
+Benchmark of in-the-Wild Distribution Shifts*, [arXiv:2012.07421](https://arxiv.org/abs/2012.07421).
+Species labels and bursts: the 2022 re-annotation of the same photographs. Detector:
+MegaDetector v5a (Microsoft AI for Good). Backbone: DINOv2 (Oquab et al., 2023; registers:
+Darcet et al., 2024). Starter code, split checks and figures: the AI4Good 2026 course.

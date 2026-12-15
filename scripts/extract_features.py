@@ -1,9 +1,8 @@
 """Run a frozen backbone over the protocol's crops and write a feature-store folder.
 
-    uv run python scripts/extract_features.py --backbone bioclip2 --cameras trainval
-    uv run python scripts/extract_features.py --backbone bioclip2 --cameras testempty
-    uv run python scripts/extract_features.py --backbone bioclip2 --cameras test
-    uv run python scripts/extract_features.py --backbone bioclip2 --cameras trainval --sample 512 --out /tmp/x
+    uv run python scripts/extract_features.py --cameras trainval   # train + val cameras
+    uv run python scripts/extract_features.py --cameras test       # labelled test images
+    uv run python scripts/extract_features.py --cameras trainval --sample 512 --out /tmp/x   # quick check
 
 Resumable: rerun the same command after an interruption and it continues where it stopped
 (config.json must match). Writes manifest.json when complete; readers ignore folders without it.
@@ -14,6 +13,7 @@ import argparse
 import datetime as dt
 import hashlib
 import json
+import os
 import sys
 import time
 from pathlib import Path
@@ -24,7 +24,7 @@ from torch.utils.data import DataLoader, Dataset
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from iwildcam import store  # noqa: E402
-from iwildcam.backbones import REGISTRY  # noqa: E402
+from iwildcam.backbones import REGISTRY, autocast, device  # noqa: E402
 from iwildcam.crops import Crops  # noqa: E402
 from iwildcam.protocol import CROP_RULE, DETECTIONS, ORIGINALS  # noqa: E402
 
@@ -56,19 +56,20 @@ def sha256(path: Path) -> str:
 
 def main():
     p = argparse.ArgumentParser()
-    p.add_argument("--backbone", required=True, choices=list(REGISTRY))
+    p.add_argument("--backbone", default="dinov2l", choices=list(REGISTRY))
     p.add_argument("--cameras", default="trainval", choices=["trainval", "test", "testempty"])
     p.add_argument("--view", default="crop", choices=["crop", "whole"])
     p.add_argument("--sample", type=int, help="only this many random rows (to check the script)")
     p.add_argument("--out", type=Path, help="default: the store folder")
     p.add_argument("--batch-size", type=int, default=128)
-    p.add_argument("--workers", type=int, default=16)
+    p.add_argument("--workers", type=int, default=min(16, os.cpu_count() or 1))
     a = p.parse_args()
 
     spec = REGISTRY[a.backbone]
     out = a.out or store.folder(a.backbone, a.cameras, a.view)
     if (out / "manifest.json").exists():
-        raise SystemExit(f"{out} is complete already")
+        print(f"{out} is complete already")
+        return
 
     rows = store.select_rows(a.cameras)
     if a.sample:
@@ -108,15 +109,16 @@ def main():
         print(f"{n:,} rows from {rows.location.nunique()} cameras -> {out}", flush=True)
 
     model, transform = spec.load()
-    model = model.cuda()
+    where = device()
+    model = model.to(where)
     todo = rows.file_name.to_numpy()[done:]
     loader = DataLoader(Safe(Crops(todo, transform, a.view), spec.size), batch_size=a.batch_size,
-                        num_workers=a.workers, pin_memory=True, prefetch_factor=4 if a.workers else None)
+                        num_workers=a.workers, pin_memory=where.type == "cuda", prefetch_factor=4 if a.workers else None)
     t0, seen = time.time(), 0
     with torch.inference_mode():
         for b, (images, index, ok) in enumerate(loader):
-            with torch.autocast("cuda", dtype=torch.float16):
-                x = model(images.cuda(non_blocking=True)).float().cpu().numpy()
+            with autocast(where):
+                x = model(images.to(where, non_blocking=True)).float().cpu().numpy()
             rows_here = done + index.numpy()
             assert np.isfinite(x[ok.numpy()]).all(), "non-finite features"
             features[rows_here] = x.astype(np.float16)

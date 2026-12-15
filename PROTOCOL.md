@@ -12,13 +12,13 @@ at the bottom.
 - iWildCam 2020, the 60 species of `iwildcam.data.load_task()` (junk categories removed).
 - Split `official_ood`: 216 training cameras, 32 validation cameras, 46 test cameras. No
   camera appears in two parts.
-- Images are read from the full-resolution originals (`raw/train`).
+- Images are read from the full-resolution originals (the Kaggle archive's `train/` folder).
 
 ## 2. Input: the animal crop
 
 Training uses the most confident MegaDetector **v5a** animal box with confidence ≥ 0.2, made square in pixels,
 15% padding per side, shifted to stay inside the frame, cut from the original. Below 0.2 or
-no box: the whole frame. (`iwildcam/crops.py`; boxes: Pia's v5a run.)
+no box: the whole frame. (`iwildcam/crops.py`; boxes: Pia's v5a run, `data/md-v5a.json`.)
 
 At prediction time the standard pipeline combines the top k qualifying animal crops. The standard limit is `TOP_K_CROPS = 3` in `iwildcam/protocol.py`.
 Detector confidence weights each crop's species scores. With linear LDA heads,
@@ -39,14 +39,12 @@ not better than the box crop (Pia).
 Backbones are frozen. Each is an entry in `iwildcam/backbones.py`; images are squashed to the
 backbone's input size.
 
-| name | model | input | dim | role |
-|---|---|---|---|---|
-| `dinov2l` | DINOv2 ViT-L/14 with registers | 448 | 2048 | default |
-| `bioclip2` | BioCLIP 2 (`imageomics/bioclip-2`) | 224 | 768 | second backbone |
-| `resnet50` | ImageNet ResNet-50 | 448 | 2048 | starter baseline only |
+| name | model | input | dim |
+|---|---|---|---|
+| `dinov2l` | DINOv2 ViT-L/14 with registers | 448 | 2048 |
 
-Features are computed once (`scripts/extract_features.py`) into
-`/zfs/ai4good/groups/camera-traps/features/`, three folders per backbone:
+Features are computed once (`scripts/extract_features.py`) into the feature store
+(`features/`, or `$IWILDCAM_FEATURES`), up to three folders per backbone:
 
 | folder | contents | who may read it |
 |---|---|---|
@@ -112,84 +110,12 @@ source-only methods, and also run the same method with training-camera empty fra
 designs already do this.) Validation analogue: for CV, the held-out fold's empty frames play
 the role of the target frames.
 
-## 8. What is consolidated and what is a separate experiment
+## 8. What this branch contains
 
-**Consolidated** means it runs inside the one pipeline, from one YAML config:
-
-```
-crop ──► frozen backbone ──► feature store ──► head ──► burst vote ──► score
-MD v5a   dinov2l | bioclip2                 lda |      detector-      CV folds · official val
-(Pia)    (George, Paul)     (George)        lda_cam    weighted       · test once via ledger
-                                            (George)   (Paul)         (Shayan's folds)
-
-uv run python -m iwildcam.pipeline configs/pipeline/dinov2l_lda_cam.yaml [--test]
-```
-
-Every run writes its frozen settings to `configs/final/<name>.json` and a row to
-`results/runs.jsonl` (committed), so all pipeline results land in one table.
-
-**Separate experiments** live in `experiments/<person_topic>/` with their own code, imported as
-they were. Their numbers were produced before this protocol and are **not directly
-comparable** to pipeline numbers. Each one could be brought into the pipeline as follows:
-
-| experiment | what it is | how it would enter the pipeline | effort |
-|---|---|---|---|
-| `pia_background` | background replacement / SAM cutouts, ResNet-50 end to end | as an **augment** stage: paste animals onto source or target empty frames, embed with the frozen backbone, add to training (same stage as Junwu's) | GPU to embed composites |
-| `junwu_copypaste` | copy-paste onto source/target empty frames, frozen DINOv2-L + SGD | the same **augment** stage; weight of synthetic rows chosen on CV | composites exist for DINOv2-L; re-embed for BioCLIP 2 |
-| `george_followup` long tail | prior adjustment tau·log(prior) on scores | a **head option** (`prior_tau`), chosen on CV | small, CPU |
-| `george_followup` calibration | temperature scaling, ECE | an extra **report** next to F1 | small, CPU |
-| `shayan_new_camera_cost` | cost of an unseen camera; k labelled bursts per camera | an **evaluation mode** (k bursts per held-out camera); switch to `data/camera_folds.csv` | moderate, CPU |
-| `george_exp3` | the original of the shared core; LoRA fine-tuning | core already consolidated; fine-tuning stays separate (does not fit frozen features and did not help DINOv2-L) | n/a |
-| `george_followup` efficiency | compute cost vs accuracy, MD v6-compact | stays separate (a deployment study, not a method) | n/a |
-| `paul_burst_vote_backbones` | burst vote, DINOv2 vs v3, BioCLIP fine-tuning | burst vote and backbone choice are consolidated; fine-tuning stays separate | n/a |
-
-Adding a stage: a config key, a function in `iwildcam/pipeline.py`, a line in this table and
-in the changelog. Until a method is in the pipeline, report it in its README with the
-protocol's scoring (sections 4–5) so it can at least be placed next to pipeline numbers.
-
-## 9. Repository layout
-
-```
-iwildcam/             shared code
-  protocol.py           every fixed value above
-  crops.py              detector boxes, crop rule, Crops dataset
-  backbones.py          backbone registry
-  store.py              feature store: row selection, reading
-  folds.py              camera-wise CV folds
-  lda.py                linear discriminant, plain and camera-aware (George)
-  metrics.py            macro F1, burst vote, camera bootstrap
-  ledger.py             test access
-  pipeline.py           the consolidated pipeline (one YAML config per run)
-  data.py, train*.py    starter code (unchanged)
-scripts/
-  extract_features.py   fill the feature store (resumable)
-  run_store.sh, when_gpu_free.sh
-experiments/<person_topic>/   each person's work, imported as it was, with a README
-configs/pipeline/     one YAML per pipeline run
-configs/final/        frozen settings chosen by each run
-results/runs.jsonl          every pipeline run (committed)
-results/test_ledger.jsonl   every test access (committed)
-```
-
-A new experiment goes in `experiments/<name>/` with a README stating: the question, which
-store folders it reads, how settings were chosen, and its numbers under this protocol.
-
-## 10. Status and open points (2026-11-22)
-
-| | under protocol? | note |
-|---|---|---|
-| DINOv2-L crop features (train/val, test) | yes | existing store; `_testempty` queued |
-| BioCLIP 2 crop features | queued on GPU | `logs/store.log` |
-| DINOv2-L + camera-aware LDA | selected (`configs/final/dinov2l_lda_cam.json`), test not scored | CV 0.707 · 0.898; val 0.795 · 0.933 (shrinkage 0.01, camera weight 2) |
-| BioCLIP 2 + camera-aware LDA | after extraction | |
-| Pia background modes | separate | see section 8 |
-| Junwu copy-paste | separate | see section 8 |
-| Shayan new-camera cost | already CV-based | uses its own folds; switch to `camera_folds.csv` |
-| George follow-ups | separate | see section 8 |
-
-Open:
-- Contamination: MegaDetector was probably trained on WCS images (iWildCam's source); check
-  whether BioCLIP 2's training data (TreeOfLife-200M) contains iWildCam/LILA camera-trap images.
+This is the submission version: only the final method and what it needs. The team's other
+experiments (background replacement, copy-paste augmentation, fine-tuning, BioCLIP 2, DINOv3,
+long-tail and calibration follow-ups, the cost of a new camera) are on the branch
+`consolidated`, under `experiments/<person_topic>/`, each with its own README.
 
 ## Changelog
 - 2026-11-22: single entry point `iwildcam/pipeline.py` with YAML configs; section 8 lists what is

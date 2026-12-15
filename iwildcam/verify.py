@@ -1,0 +1,83 @@
+"""Check the paper's numbers from the committed predictions, in seconds, on any machine.
+
+    uv run python -m iwildcam.verify
+
+Needs no images, features, detections or GPU. For every predictions file in
+results/predictions/ (one row per photo: the predicted species and the photo's vote weight),
+it takes the true species and the burst of each photo from data/metadata.csv.gz, recomputes
+macro F1 per image and after the detector-weighted burst vote, and compares the result with
+the number recorded when the predictions were made: the test ledger for test, the frozen
+config in configs/final/ for official validation.
+
+What this does not check: that the predictions come from the method. For that, run the whole
+pipeline (README.md, "Reproduce from scratch").
+"""
+from __future__ import annotations
+
+import json
+import re
+import sys
+
+import numpy as np
+import pandas as pd
+
+from iwildcam import ledger, metrics
+from iwildcam.data import load_task
+from iwildcam.protocol import PREDICTIONS, REPO, SPLIT
+
+TOLERANCE = 5e-4
+
+
+def rescore(path) -> tuple[dict, int, set]:
+    """Scores of one predictions file, with labels and bursts from the shipped metadata."""
+    task = load_task(require_files=False)
+    predictions = pd.read_csv(path)
+    truth = task.df.set_index("file_name").loc[predictions.file_name]
+    index = {c: i for i, c in enumerate(task.classes)}
+    y = truth.y.to_numpy()
+    predicted = predictions.predicted.map(index).to_numpy()
+    assert not np.isnan(predicted.astype(float)).any(), f"{path.name}: unknown species name"
+    scores = metrics.score(y, predicted.astype(int), truth.burst_id.to_numpy(),
+                           predictions.detector_confidence.to_numpy())
+    return scores, len(predictions), set(truth[SPLIT])
+
+
+def recorded(name: str, part: str) -> dict | None:
+    """The number written down when these predictions were made."""
+    final = REPO / "configs" / "final" / f"{name}.json"
+    if not final.exists():
+        return None
+    if part == "val":
+        return json.loads(final.read_text())["official_val"]
+    entry = ledger.scored(final)
+    return entry["scores"] if entry else None
+
+
+def main() -> int:
+    files = sorted(PREDICTIONS.glob("*.csv.gz"))
+    if not files:
+        print(f"no predictions in {PREDICTIONS}")
+        return 1
+    failed = 0
+    print(f"{'predictions':<42} {'photos':>7}  {'per image':>9}  {'per burst':>9}  recorded")
+    for path in files:
+        match = re.fullmatch(r"(.+)_(val|test)(_reproduced)?\.csv\.gz", path.name)
+        if match is None:
+            continue
+        name, part = match[1], match[2]
+        scores, n, splits = rescore(path)
+        assert splits == {"test" if part == "test" else "val"}, f"{path.name} holds photos of {splits}"
+        reference = recorded(name, part)
+        if reference is None:
+            status = "nothing recorded"
+        elif all(abs(scores[k] - reference[k]) <= TOLERANCE for k in ("per_image", "per_burst")):
+            status = f"{reference['per_image']:.4f} · {reference['per_burst']:.4f}  OK"
+        else:
+            status = f"{reference['per_image']:.4f} · {reference['per_burst']:.4f}  MISMATCH"
+            failed += 1
+        print(f"{path.name:<42} {n:>7}  {scores['per_image']:>9.4f}  {scores['per_burst']:>9.4f}  {status}")
+    return 1 if failed else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

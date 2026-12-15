@@ -1,16 +1,20 @@
-"""The consolidated pipeline: one entry point, one YAML config per run.
+"""The pipeline: one entry point, one YAML config per run.
 
     crop -> frozen backbone -> feature store -> head -> burst vote -> score
-    (MegaDetector v5a)  (dinov2l | bioclip2)   (lda | lda_cam)  (detector-weighted)  (CV · val · test once)
+    (MegaDetector v5a)  (DINOv2-L)   (lda | lda_cam)  (detector-weighted)  (CV · val · test once)
 
-    uv run python -m iwildcam.pipeline configs/pipeline/dinov2l_lda_cam.yaml          # select on CV, report val
-    uv run python -m iwildcam.pipeline configs/pipeline/dinov2l_lda_cam.yaml --test   # score test, once
+    uv run python -m iwildcam.pipeline configs/dinov2l_lda_cam.yaml               # select on CV, report val
+    uv run python -m iwildcam.pipeline configs/dinov2l_lda_cam.yaml --test        # score test, once
+    uv run python -m iwildcam.pipeline configs/dinov2l_lda_cam.yaml --reproduce   # recompute the committed test result
 
 A select run chooses the head's settings on the camera-wise CV folds (per-image macro F1),
 reports the official validation cameras with camera-bootstrap intervals, freezes the result
 in configs/final/<name>.json and appends a row to results/runs.jsonl (committed, so every
 method lands in one table). --test refits the frozen config, checks that validation
 reproduces, and scores test through the ledger (refused if this config was scored before).
+--reproduce does the same for a config that was scored, and checks that the result matches
+the one in results/test_ledger.jsonl. Every mode writes its predictions to results/predictions/,
+which `python -m iwildcam.verify` rescores without images, features or a GPU.
 
 Features must exist in the store first (scripts/extract_features.py). Adding a stage: give
 it a config key, implement it as a function below, and record it in PROTOCOL.md.
@@ -22,21 +26,24 @@ import datetime as dt
 import getpass
 import hashlib
 import itertools
-import re
 import json
+import re
+import sys
 from pathlib import Path
 
 import numpy as np
 import yaml
 
 from iwildcam import ledger, lda, metrics, store
-from iwildcam.crops import detector_confidence
+from iwildcam.crops import detector_confidence, sha256_of_detections
 from iwildcam.multibox import prediction_features
 from iwildcam.folds import fold_of
-from iwildcam.protocol import N_CV_FOLDS, REPO, TOP_K_CROPS
+from iwildcam.data import load_task
+from iwildcam.protocol import DETECTIONS_SHA256, N_CV_FOLDS, PREDICTIONS, REPO, TOP_K_CROPS
 
 RUNS = REPO / "results" / "runs.jsonl"
 HEADS = {"lda": "plain linear discriminant", "lda_cam": "camera-aware linear discriminant (George)"}
+TOLERANCE = 5e-4
 DEFAULT_GRID = {
     "lda": {"shrinkage": [0.01, 0.03, 0.1, 0.3, 0.6], "camera_weight": [0]},
     "lda_cam": {"shrinkage": [0.01, 0.03, 0.1, 0.3], "camera_weight": [1, 2, 4, 8, 16]},
@@ -96,7 +103,9 @@ def select(config_path: Path) -> dict:
     shrinkage, camera_weight = max(table, key=lambda s: table[s]["per_image"])
 
     classifier = lda.fit(x[train], y[train], cam[train], burst[train], shrinkage, camera_weight)
-    val_scores = with_intervals(y[val], classifier.predict(inference_x[val]), cam[val], burst[val], conf[val])
+    val_pred = classifier.predict(inference_x[val])
+    val_scores = with_intervals(y[val], val_pred, cam[val], burst[val], conf[val])
+    write_predictions(f"{config['name']}_val", rows[val], val_pred, conf[val])
     final = {"name": config["name"], "backbone": config["backbone"], "view": config["view"],
              "head": config["head"], "shrinkage": shrinkage, "camera_weight": camera_weight,
              "fit_on": "official_ood train cameras",
@@ -120,7 +129,7 @@ def select(config_path: Path) -> dict:
     return final
 
 
-def test(config_path: Path) -> dict:
+def test(config_path: Path, reproduce: bool = False) -> dict:
     config = read_config(config_path)
     final_path = REPO / "configs" / "final" / f"{config['name']}.json"
     final = json.loads(final_path.read_text())
@@ -136,20 +145,55 @@ def test(config_path: Path) -> dict:
             raise ValueError(f"Unknown frozen crop prediction rule: {final['crop_prediction']}")
         k = int(match.group(1))
     inference_x = prediction_features(final["backbone"], final["view"], "trainval", rows, x, k=k)
-    check = metrics.score(y[val], classifier.predict(inference_x[val]), burst[val], conf[val])
-    for k, v in final["official_val"].items():
-        if abs(check[k] - v) > 5e-4:
-            raise SystemExit(f"official val {k} {check[k]:.4f} != {v:.4f} in {final_path.name}: test not scored")
+    val_pred = classifier.predict(inference_x[val])
+    check = metrics.score(y[val], val_pred, burst[val], conf[val])
+    for key, v in final["official_val"].items():
+        if abs(check[key] - v) > TOLERANCE:
+            raise SystemExit(f"official val {key} {check[key]:.4f} != {v:.4f} in {final_path.name}: test not scored")
+    print(f"official val reproduces: {check['per_image']:.4f} · {check['per_burst']:.4f}")
 
-    test_rows, test_x = ledger.load_test(final["backbone"], final_path, final["view"])
+    test_rows, test_x = ledger.load_test(final["backbone"], final_path, final["view"], reproduce=reproduce)
     test_x = prediction_features(final["backbone"], final["view"], "test", test_rows, test_x, k=k)
     ty, tcam, tburst, tconf = (test_rows.y.to_numpy().astype(int), test_rows.location.to_numpy(),
                                test_rows.burst_id.to_numpy(), detector_confidence(test_rows.file_name))
-    scores = with_intervals(ty, classifier.predict(test_x), tcam, tburst, tconf)
-    ledger.record(final_path, scores)
-    _log({"event": "test", "name": final["name"], "scores": scores})
+    test_pred = classifier.predict(test_x)
+    scores = with_intervals(ty, test_pred, tcam, tburst, tconf)
+    # A reproduction keeps the committed predictions and writes its own next to them.
+    suffix = "_reproduced" if reproduce and (PREDICTIONS / f"{final['name']}_test.csv.gz").exists() else ""
+    write_predictions(f"{final['name']}_val{suffix}", rows[val], val_pred, conf[val])
+    write_predictions(f"{final['name']}_test{suffix}", test_rows, test_pred, tconf)
     print(json.dumps(scores, indent=2))
+    if not reproduce:
+        ledger.record(final_path, scores)
+        _log({"event": "test", "name": final["name"], "scores": scores})
+        return scores
+
+    committed = ledger.scored(final_path)["scores"]
+    ok = all(abs(scores[key] - committed[key]) <= TOLERANCE for key in ("per_image", "per_burst"))
+    for key in ("per_image", "per_burst"):
+        print(f"test {key}: reproduced {scores[key]:.4f}, committed {committed[key]:.4f}")
+    print("REPRODUCED" if ok else "DOES NOT MATCH the committed test result")
+    if not ok:
+        sys.exit(1)
     return scores
+
+
+def write_predictions(name: str, rows, predicted, confidence) -> None:
+    """One row per photo: what the classifier said, and the vote weight it got in its burst.
+    Labels are not written: `iwildcam.verify` takes them from data/metadata.csv.gz."""
+    classes = load_task(require_files=False).classes
+    PREDICTIONS.mkdir(parents=True, exist_ok=True)
+    out = rows[["file_name"]].assign(predicted=[classes[i] for i in predicted],
+                                     detector_confidence=np.round(confidence, 6))
+    out.to_csv(PREDICTIONS / f"{name}.csv.gz", index=False)
+
+
+def check_detections() -> None:
+    found = sha256_of_detections()
+    if found != DETECTIONS_SHA256:
+        print(f"WARNING: the detections file is not the one our results were computed with "
+              f"(sha256 {found[:12]}..., expected {DETECTIONS_SHA256[:12]}...). Numbers will differ.",
+              file=sys.stderr)
 
 
 def _log(entry: dict) -> None:
@@ -163,6 +207,13 @@ def _log(entry: dict) -> None:
 if __name__ == "__main__":
     p = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     p.add_argument("config", type=Path)
-    p.add_argument("--test", action="store_true", help="score the frozen config on test (once)")
+    mode = p.add_mutually_exclusive_group()
+    mode.add_argument("--test", action="store_true", help="score the frozen config on test (once)")
+    mode.add_argument("--reproduce", action="store_true",
+                      help="recompute the committed test result of the frozen config and compare")
     a = p.parse_args()
-    (test if a.test else select)(a.config)
+    check_detections()
+    if a.test or a.reproduce:
+        test(a.config, reproduce=a.reproduce)
+    else:
+        select(a.config)

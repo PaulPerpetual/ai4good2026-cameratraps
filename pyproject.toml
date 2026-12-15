@@ -1,32 +1,27 @@
 [project]
 name = "iwildcam-dg"
 version = "0.1.0"
-description = "AI4GOOD 2026 — species classification from camera traps, evaluated on camera deployments the model has never seen"
+description = "Crop, Freeze, Vote: camera-trap species classification that generalises to new cameras (AI4Good 2026, Group A)"
 requires-python = ">=3.11,<3.13"
 dependencies = [
     "torch==2.6.0",
     "torchvision==0.21.0",
     "numpy>=1.26,<2.3",
     "pandas>=2.2",
-    "scikit-learn>=1.5",
-    "matplotlib>=3.9",
     "pillow>=10.0",
     "pyyaml>=6.0",
-    "tqdm>=4.66",
-    "open-clip-torch>=3.3.0",
 ]
 
 [project.optional-dependencies]
-notebook = ["jupyterlab>=4.2", "ipykernel>=6.29"]
 dev = ["pytest>=8.0"]
-wandb = ["wandb>=0.17"]
 
 [tool.uv]
 package = true
 
 [tool.uv.sources]
-torch = { index = "pytorch-cu124" }
-torchvision = { index = "pytorch-cu124" }
+# CUDA 12.4 wheels on Linux (what we ran on); the default PyPI wheels elsewhere (macOS: CPU/MPS).
+torch = [{ index = "pytorch-cu124", marker = "sys_platform == 'linux'" }]
+torchvision = [{ index = "pytorch-cu124", marker = "sys_platform == 'linux'" }]
 
 [[tool.uv.index]]
 name = "pytorch-cu124"
