@@ -10,6 +10,7 @@ __pycache__/
 results/*
 !results/runs.jsonl
 !results/test_ledger.jsonl
+!results/dual_protocol_*.json
 !results/predictions/
 results/predictions/*_reproduced.csv.gz
 logs/
