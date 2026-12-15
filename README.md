@@ -1,4 +1,4 @@
-<h1 align="center">Camera-Trap Species Classification with MegaDetector Crops,<br>Frozen DINOv2 Features and Camera-Aware LDA</h1>
+<h1 align="center">Camera-Trap Species Classification with MegaDetector Crops, Frozen DINOv2 Features and Camera-Aware LDA</h1>
 
 <p align="center">
   <strong>Paul Grünenwald &emsp; Pia dela Paz &emsp; Shayan Sooratgar &emsp; Georgios Stratidis &emsp; Junjie Wu</strong><br>
