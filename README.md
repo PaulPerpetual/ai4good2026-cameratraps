@@ -51,7 +51,6 @@ cameras (best-crop features: 0.707 · 0.898).
 This branch reproduces the final row. The other rows of the paper's tables (other backbones,
 classifiers, crop variants) come from the experiments on the `consolidated` branch.
 
-<!-- TODO(Paul): check against the paper's tables. -->
 
 ## Install
 
