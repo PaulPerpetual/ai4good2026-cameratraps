@@ -92,11 +92,9 @@ committed numbers.
    kaggle competitions download -c iwildcam-2020-fgvc7 -p data/
    unzip -q data/iwildcam-2020-fgvc7.zip -d data/iwildcam      # gives data/iwildcam/train/*.jpg
    ```
-2. The MegaDetector v5a detections we used, `md-v5a.json`, from this repository's release:
-   ```bash
-   curl -L -o data/md-v5a.json https://github.com/PaulPerpetual/ai4good2026-cameratraps/releases/download/data-v1/md-v5a.json
-   ```
-   The pipeline warns if the file's sha256 differs from the one our results were computed with.
+2. The MegaDetector v5a detections we used ship with the repository, gzipped, as
+   `data/md-v5a.json.gz` (Pia's run; 81 MB unzipped). The pipeline warns if they are not the
+   ones our results were computed with.
 
 The labels, bursts, split and camera folds ship in `data/` (see [data/README.md](data/README.md)).
 To keep the images, detections or features elsewhere, set `IWILDCAM_IMAGES`,

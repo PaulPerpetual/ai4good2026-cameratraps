@@ -1,7 +1,6 @@
 # data/
 
-Five small files ship with the repository. The images and the detections are downloaded
-separately and are not in git.
+Six files ship with the repository. The images are downloaded separately and are not in git.
 
 ## What ships
 
@@ -11,6 +10,7 @@ separately and are not in git.
 | `taxonomy.csv` | 54 KB | 61 species with their genus, family, order and class, plus the full taxonomy string. Read by `load_taxonomy`. |
 | `official_test_cameras.json` | 762 B | the 48 camera ids held out by the official protocol, under `cameras`. The other keys record how they were recovered from the WILDS release. Read by `official_test_cameras`. |
 | `gps_locations.json` | 21 KB | `{location_id: {latitude, longitude}}` for 246 cameras, 179 of which are in the labelled task. Read by `iwildcam.folds` to spread regions over the CV folds. |
+| `md-v5a.json.gz` | | MegaDetector v5a detections for every image (Pia's run), gzipped. Read by `iwildcam.crops`. |
 | `camera_folds.csv` | | the 5 camera-wise CV folds of the training cameras. Written by `python -m iwildcam.folds`. |
 
 ## What you add
@@ -18,9 +18,8 @@ separately and are not in git.
 | path | what it is |
 | --- | --- |
 | `iwildcam/train/` | the full-resolution JPEGs from the Kaggle archive, named by `file_name` |
-| `md-v5a.json` | MegaDetector v5a detections for those JPEGs (from the repository's release) |
 
-Both are gitignored. See the main README, "Data".
+It is gitignored. See the main README, "Data".
 
 ## `metadata.csv.gz` columns
 

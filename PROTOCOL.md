@@ -18,7 +18,7 @@ at the bottom.
 
 The crop is the most confident MegaDetector **v5a** animal box with confidence ≥ 0.2, made square in pixels,
 15% padding per side, shifted to stay inside the frame, cut from the original. Below 0.2 or
-no box: the whole frame. (`iwildcam/crops.py`; boxes: Pia's v5a run, `data/md-v5a.json`.)
+no box: the whole frame. (`iwildcam/crops.py`; boxes: Pia's v5a run, `data/md-v5a.json.gz`.)
 
 Top-k pooling: every photo, training photos included, is described by the
 detector-confidence-weighted mean of the features of its top k qualifying animal crops

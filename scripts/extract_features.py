@@ -25,7 +25,7 @@ from torch.utils.data import DataLoader, Dataset
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from iwildcam import store  # noqa: E402
 from iwildcam.backbones import REGISTRY, autocast, device  # noqa: E402
-from iwildcam.crops import Crops  # noqa: E402
+from iwildcam.crops import Crops, sha256_of_detections  # noqa: E402
 from iwildcam.protocol import CROP_RULE, DETECTIONS, ORIGINALS  # noqa: E402
 
 
@@ -90,7 +90,7 @@ def main():
 
     if paths["config"].exists():                       # resume
         old = json.loads(paths["config"].read_text())
-        old.pop("boxes_sha256", None)
+        old.pop("detections_sha256", None)
         if old != config:
             raise SystemExit(f"{out}/config.json differs from this run; use a new --out")
         features = np.load(paths["features"], mmap_mode="r+")
@@ -99,7 +99,7 @@ def main():
         print(f"resuming {out} at {done:,}/{n:,}", flush=True)
     else:
         out.mkdir(parents=True, exist_ok=False)
-        config["boxes_sha256"] = sha256(DETECTIONS)
+        config["detections_sha256"] = sha256_of_detections()
         rows.to_csv(paths["index"], index=False)
         paths["config"].write_text(json.dumps(config, indent=2))
         features = np.lib.format.open_memmap(paths["features"], mode="w+", dtype=np.float16, shape=(n, spec.dim))
