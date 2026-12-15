@@ -35,8 +35,10 @@ FEATURE_STORE = _where("IWILDCAM_FEATURES", REPO / "features", "features")
 TEST_LEDGER = REPO / "results" / "test_ledger.jsonl"
 PREDICTIONS = REPO / "results" / "predictions"
 CAMERA_FOLDS = REPO / "data" / "camera_folds.csv"
-# sha256 of the detections file every committed result was computed with.
-DETECTIONS_SHA256 = "98e5b5597b371d627ae549a5d9f6d20834632a0348db131ef955e37da5b14daf"
+# sha256 of the bytes of the detections file every committed result was computed with
+# (Pia's md-v5a.json, 84,630,569 bytes). Not the `boxes_sha256` in older store manifests,
+# which hashes the array of crop boxes.
+DETECTIONS_SHA256 = "05072391515f03b828a58bf87e03dddad81cceb8bcb9bfa282ab3d1b7277c7ee"
 
 # ---------------------------------------------------------------------------------------
 # Split. The official out-of-distribution split: 216 train / 32 val / 46 test cameras.

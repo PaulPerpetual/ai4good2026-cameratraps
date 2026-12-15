@@ -159,9 +159,10 @@ def test(config_path: Path, reproduce: bool = False) -> dict:
     test_pred = classifier.predict(test_x)
     scores = with_intervals(ty, test_pred, tcam, tburst, tconf)
     # A reproduction keeps the committed predictions and writes its own next to them.
-    suffix = "_reproduced" if reproduce and (PREDICTIONS / f"{final['name']}_test.csv.gz").exists() else ""
-    write_predictions(f"{final['name']}_val{suffix}", rows[val], val_pred, conf[val])
-    write_predictions(f"{final['name']}_test{suffix}", test_rows, test_pred, tconf)
+    # Files are named after configs/final/<name>.json, which verify reads them against.
+    suffix = "_reproduced" if reproduce and (PREDICTIONS / f"{config['name']}_test.csv.gz").exists() else ""
+    write_predictions(f"{config['name']}_val{suffix}", rows[val], val_pred, conf[val])
+    write_predictions(f"{config['name']}_test{suffix}", test_rows, test_pred, tconf)
     print(json.dumps(scores, indent=2))
     if not reproduce:
         ledger.record(final_path, scores)
