@@ -42,11 +42,14 @@ official OOD test split (46 cameras never seen in training); "seen cameras" is t
 
 | | official val (32 cameras) | **test, new cameras** | test, seen cameras |
 |---|---|---|---|
-| ResNet-50 baseline (course starter, 3 seeds) | | 0.405 · 0.515 | 0.618 · 0.711 |
+| ResNet-50 baseline (course starter, 3 seeds) | | 0.405 · 0.515 | 0.618 · 0.712 |
 | **Ours (`dinov2l_lda_cam_top3`)** | 0.801 · 0.933 | **0.742 · 0.915** | 0.775 · 0.927 |
 
 Settings (shrinkage 0.01, camera weight 2) were chosen by 5-fold camera-wise CV on the training
 cameras (best-crop features: 0.707 · 0.898).
+
+This branch reproduces the final row. The other rows of the paper's tables (other backbones,
+classifiers, crop variants) come from the experiments on the `consolidated` branch.
 
 <!-- TODO(Paul): check against the paper's tables. -->
 
