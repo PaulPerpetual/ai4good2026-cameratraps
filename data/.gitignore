@@ -1,8 +1,7 @@
-# Image folders land here after you run prepare.py — a few GB each, never committed.
-images_h*/
-images_unlabelled_h*/
-images_orig/
-images_*/
+# The Kaggle archive (unzipped here as data/iwildcam/) and the MegaDetector detections.
+iwildcam/
+md-v5a.json
+*.zip
 
 # Instructor-side leftovers from how this repo was built.
 cache/

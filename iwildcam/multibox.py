@@ -1,4 +1,11 @@
-"""Detector-weighted inference features for the consolidated linear heads."""
+"""Top-k crop pooling at prediction time (Pia, 2026-12-06).
+
+A photo with several qualifying animal boxes (confidence >= 0.2) is described by the
+detector-confidence-weighted mean of the features of its top k crops. Because the LDA head
+is linear, this gives the same scores as averaging the head's scores over the crops. The
+pipeline pools the training photos the same way before fitting the head. Features of the extra crops are computed on first use (this
+needs the original JPEGs and, in practice, a GPU) and cached next to the feature store.
+"""
 import hashlib
 import json
 import os
@@ -10,7 +17,7 @@ import torch
 from PIL import Image
 
 from iwildcam import store
-from iwildcam.backbones import REGISTRY
+from iwildcam.backbones import REGISTRY, autocast, device
 from iwildcam.crops import square_box, ranked_animal_boxes
 from iwildcam.protocol import MIN_DETECTION_CONFIDENCE, ORIGINALS, TOP_K_CROPS
 
@@ -35,8 +42,14 @@ def prediction_features(backbone, view, cameras, rows, primary, k=TOP_K_CROPS):
     if not records:
         return primary
     folder = store.folder(backbone, cameras, view)
-    cache = folder / "extra_crops_v1"
-    cache.mkdir(exist_ok=True)
+    # IWILDCAM_EXTRA_CROPS: another cache of extra-crop features, one subfolder per camera set
+    # (trainval/, test/) with the same file names, e.g. the exact vectors a committed test
+    # score was computed with.
+    if "IWILDCAM_EXTRA_CROPS" in os.environ:
+        cache = Path(os.environ["IWILDCAM_EXTRA_CROPS"]) / cameras
+    else:
+        cache = folder / "extra_crops_v1"
+    cache.mkdir(parents=True, exist_ok=True)
     manifest = (folder / "manifest.json").read_bytes()
     model = None
     for start in range(0, len(records), 256):
@@ -47,7 +60,7 @@ def prediction_features(backbone, view, cameras, rows, primary, k=TOP_K_CROPS):
         if not path.exists():
             if model is None:
                 model, transform = REGISTRY[backbone].load()
-                model = model.cuda()
+                model = model.to(device())
             extra = extract_chunk(model, transform, chunk)
             with NamedTemporaryFile(dir=cache, delete=False) as tmp:
                 try:
@@ -73,8 +86,9 @@ def extract_chunk(model, transform, chunk):
                 bounds = square_box(box, width, height)
                 pixels = tuple(round(v * size) for v, size in zip(bounds, (width, height) * 2))
                 images.append(transform(photo.convert("RGB").crop(pixels)))
-        with torch.autocast("cuda", dtype=torch.float16):
-            outputs.append(model(torch.stack(images).cuda()).half().cpu().numpy())
+        where = device()
+        with autocast(where):
+            outputs.append(model(torch.stack(images).to(where)).half().cpu().numpy())
     extra = np.concatenate(outputs)
     if not np.isfinite(extra).all():
         raise ValueError("non-finite features from an additional animal crop")

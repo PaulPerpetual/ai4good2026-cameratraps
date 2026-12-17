@@ -1,7 +1,6 @@
 # data/
 
-Four small files ship with the repository. The image folders are built locally by
-`prepare.py` and are not in git.
+Six files ship with the repository. The images are downloaded separately and are not in git.
 
 ## What ships
 
@@ -10,16 +9,17 @@ Four small files ship with the repository. The image folders are built locally b
 | `metadata.csv.gz` | 4.9 MB | one row per image, 201,399 rows. Everything is built from this. Read by `load_task`. |
 | `taxonomy.csv` | 54 KB | 61 species with their genus, family, order and class, plus the full taxonomy string. Read by `load_taxonomy`. |
 | `official_test_cameras.json` | 762 B | the 48 camera ids held out by the official protocol, under `cameras`. The other keys record how they were recovered from the WILDS release. Read by `official_test_cameras`. |
-| `gps_locations.json` | 21 KB | `{location_id: {latitude, longitude}}` for 246 cameras, 179 of which are in the labelled task. No code reads it; the notebook does. |
+| `gps_locations.json` | 21 KB | `{location_id: {latitude, longitude}}` for 246 cameras, 179 of which are in the labelled task. Read by `iwildcam.folds` to spread regions over the CV folds. |
+| `md-v5a.json.gz` | | MegaDetector v5a detections for every image (Pia's run), gzipped. Read by `iwildcam.crops`. |
+| `camera_folds.csv` | | the 5 camera-wise CV folds of the training cameras. Written by `python -m iwildcam.folds`. |
 
-## What `prepare.py` builds
+## What you add
 
-| folder | what it is |
+| path | what it is |
 | --- | --- |
-| `images_h224/`, `images_h448/` | the labelled half, resized. Plain JPEGs named by `file_name`. |
-| `images_unlabelled_h224/`, `images_unlabelled_h448/` | the 2020 competition's own test half, 62,894 frames from 91 cameras that appear in no fold. No labels were ever released for it. |
+| `iwildcam/train/` | the full-resolution JPEGs from the Kaggle archive, named by `file_name` |
 
-Anything else in this folder is a local build artefact and is gitignored.
+It is gitignored. See the main README, "Data".
 
 ## `metadata.csv.gz` columns
 

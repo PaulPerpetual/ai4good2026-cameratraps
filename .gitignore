@@ -10,9 +10,13 @@ __pycache__/
 results/*
 !results/runs.jsonl
 !results/test_ledger.jsonl
+!results/dual_protocol_*.json
+!results/predictions/
+results/predictions/*_reproduced.csv.gz
 logs/
+
+# The feature store (scripts/extract_features.py), unless IWILDCAM_FEATURES puts it elsewhere
+features/
 
 # Image data and build intermediates live under data/; see data/.gitignore
 
-# Weights & Biases run directories (offline runs and cached artefacts)
-wandb/

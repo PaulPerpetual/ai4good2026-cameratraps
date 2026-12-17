@@ -1,9 +1,7 @@
 """The evaluation protocol, written as executable rules.
 
-Not a developer test suite. The class is evaluated on 48 cameras the model has never
-seen, students WILL modify `iwildcam/data.py`, and the README requires this file to keep
-passing afterwards. Each test is one rule turned into an assertion, so a broken rule
-fails here, not as an inflated, wrong macro F1 later.
+From the course starter code. Each test is one rule of the split turned into an assertion,
+so a broken rule fails here, not as an inflated, wrong macro F1 later.
 
 Most of these check the shipped folds themselves, reading `data/metadata.csv.gz` (5.0 MB)
 but no images, so the suite runs on day one before anything is downloaded.
@@ -15,17 +13,12 @@ but no images, so the suite runs on day one before anything is downloaded.
 from __future__ import annotations
 
 import sys
-import tempfile
 from pathlib import Path
 
 import numpy as np
-import pandas as pd
-import torch
-from PIL import Image
 
-from iwildcam.data import (FOLDS, Task, UnlabelledDataset, build_transform, load_fold,
-                          load_task, load_taxonomy, official_test_cameras,
-                          unlabelled_frames)
+from iwildcam.data import (FOLDS, Task, load_fold, load_task, load_taxonomy,
+                          official_test_cameras)
 
 _REAL: Task | None = None
 
@@ -35,29 +28,6 @@ def real_task() -> Task:
     if _REAL is None:
         _REAL = load_task(require_files=False)
     return _REAL
-
-def toy_task(n_cameras: int = 20, n_species: int = 6, burst_len: int = 4,
-             bursts_per_cam: int = 10, seed: int = 0) -> Task:
-    """A small synthetic task with the same shape as the real one: cameras, bursts,
-    species, and empty frames -- small enough to build and split in milliseconds."""
-    rng = np.random.default_rng(seed)
-    rows, empties = [], []
-    for cam in range(n_cameras):
-        for s in range(bursts_per_cam):
-            sp = f"species_{rng.integers(0, n_species)}"
-            bid = f"cam{cam}_burst{s}"
-            for f in range(burst_len):
-                rows.append({"image_id": f"{bid}_{f}", "file_name": f"{bid}_{f}.jpg",
-                             "location": cam, "burst_id": bid, "category": sp})
-        for e in range(3):
-            empties.append({"image_id": f"cam{cam}_e{e}", "file_name": f"cam{cam}_e{e}.jpg",
-                            "location": cam, "burst_id": f"cam{cam}_eburst{e}",
-                            "category": "empty"})
-    df = pd.DataFrame(rows)
-    classes = sorted(df["category"].unique())
-    df["y"] = df["category"].map({c: i for i, c in enumerate(classes)}).astype("int64")
-    return Task(df=df, empty=pd.DataFrame(empties), classes=classes,
-                image_dir=Path("/nonexistent"))
 
 # shared assertion helpers -- not tests themselves, called from several tests below
 def _partition(task: Task, fold: dict) -> None:
@@ -137,24 +107,6 @@ def test_unknown_fold_names_fail_loudly():
             raise AssertionError(f"load_fold accepted {bad!r}")
         except ValueError:
             pass
-
-def test_unlabelled_frames_is_safe_target_domain_data():
-    """A camera leak here trains "target-domain" adaptation on cameras it should never
-    see; a label leak lets "unsupervised" adaptation quietly use target labels; and a
-    tuple return (instead of a bare tensor) would let `for x, y in loader` silently
-    unpack the wrong thing instead of raising. Checked on one real item from a tiny
-    synthetic image in a temp dir -- the rest of the suite still touches no images."""
-    task = toy_task()
-    cams = [0, 1, 2]
-    ds = unlabelled_frames(task, cameras=cams)
-    assert len(ds) == (task.empty["location"].isin(cams)).sum()
-    src = task.empty[task.empty["location"].isin(cams)]
-    assert set(src["category"].unique()) == {"empty"}
-    with tempfile.TemporaryDirectory() as d:
-        Image.new("RGB", (8, 8)).save(Path(d) / "img.jpg")
-        item = UnlabelledDataset(Path(d), ["img.jpg"], build_transform(8))[0]
-    assert isinstance(item, torch.Tensor) and not isinstance(item, (tuple, list)), \
-        "unlabelled dataset returned a tuple -- a species label leaked through"
 
 def test_domain_indexing_is_contiguous_and_stable():
     """Camera ids are sparse (0..551 with gaps); a non-contiguous `domain` would index a

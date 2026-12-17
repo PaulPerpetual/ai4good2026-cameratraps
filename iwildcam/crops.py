@@ -5,6 +5,8 @@ the rule itself matches Paul's linprobe.py, so every cached feature uses the sam
 """
 from __future__ import annotations
 
+import gzip
+import hashlib
 import json
 from functools import lru_cache
 
@@ -17,11 +19,24 @@ from iwildcam.data import load_task
 from iwildcam.protocol import CROP_PADDING, DETECTIONS, MIN_DETECTION_CONFIDENCE, ORIGINALS
 
 
+def detections_bytes() -> bytes:
+    """The detections JSON, as bytes; a .gz file is decompressed (the repository ships one)."""
+    if not DETECTIONS.exists():
+        raise FileNotFoundError(f"no MegaDetector detections at {DETECTIONS}; see README.md, 'Data'")
+    raw = DETECTIONS.read_bytes()
+    return gzip.decompress(raw) if DETECTIONS.suffix == ".gz" else raw
+
+
+def sha256_of_detections() -> str:
+    """sha256 of the (decompressed) JSON, comparable to protocol.DETECTIONS_SHA256."""
+    return hashlib.sha256(detections_bytes()).hexdigest()
+
+
 @lru_cache(maxsize=1)
 def ranked_animal_boxes() -> dict:
     """Animal boxes per file, highest detector confidence first."""
     ranked = {}
-    for photo in json.loads(DETECTIONS.read_text())["images"]:
+    for photo in json.loads(detections_bytes())["images"]:
         animals = [d for d in photo.get("detections") or [] if d["category"] == "1"]
         if animals:
             top = sorted(animals, key=lambda d: -d["conf"])

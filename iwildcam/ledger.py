@@ -52,21 +52,35 @@ def _commit() -> str:
         return "unknown"
 
 
-def load_test(backbone: str, config: Path, view: str = "crop") -> tuple[pd.DataFrame, np.ndarray]:
+def load_test(backbone: str, config: Path, view: str = "crop", reproduce: bool = False,
+              ) -> tuple[pd.DataFrame, np.ndarray]:
     """Labelled test features, after logging the access. Refuses a configuration that was
-    already scored, and one that is not under configs/final/."""
+    already scored, and one that is not under configs/final/.
+
+    reproduce  True: the opposite check. Only a configuration that was already scored may be
+               opened, to recompute its committed result (iwildcam.pipeline --reproduce).
+    """
     config = Path(config).resolve()
     if config.parent.name != "final":
         raise PermissionError(f"{config} is not a frozen final configuration (configs/final/)")
     h = config_hash(config)
-    done = [e for e in entries() if e["config_hash"] == h and e["event"] == "scored"]
-    if done:
-        raise PermissionError(f"{config.name} was already scored on test on {done[0]['date']} "
-                              f"by {done[0]['who']}: {done[0]['scores']}")
-    _append({"event": "opened", "config": config.name, "config_hash": h, "backbone": backbone,
-             "who": getpass.getuser(), "date": dt.datetime.now().isoformat(timespec="seconds"),
-             "commit": _commit()})
+    done = scored(config)
+    if done and not reproduce:
+        raise PermissionError(f"{config.name} was already scored on test on {done['date']} "
+                              f"by {done['who']}: {done['scores']}")
+    if reproduce and not done:
+        raise PermissionError(f"{config.name} has no test result in {TEST_LEDGER.name} to reproduce")
+    _append({"event": "reproduce" if reproduce else "opened", "config": config.name,
+             "config_hash": h, "backbone": backbone, "who": getpass.getuser(),
+             "date": dt.datetime.now().isoformat(timespec="seconds"), "commit": _commit()})
     return store._read(store.folder(backbone, "test", view), empty=False)
+
+
+def scored(config: Path) -> dict | None:
+    """The ledger's scoring entry of this configuration, if it was scored."""
+    h = config_hash(config)
+    done = [e for e in entries() if e["config_hash"] == h and e["event"] == "scored"]
+    return done[0] if done else None
 
 
 def record(config: Path, scores: dict) -> None:

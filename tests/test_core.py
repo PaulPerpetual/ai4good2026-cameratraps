@@ -63,3 +63,18 @@ def test_ledger_scores_a_config_once(tmp_path, monkeypatch):
     not_final.write_text("{}")
     with pytest.raises(PermissionError):
         ledger.load_test("dinov2l", not_final)
+
+
+def test_verify_rescores_predictions_from_the_metadata(tmp_path, monkeypatch):
+    from iwildcam import verify
+    from iwildcam.data import load_task
+    task = load_task(require_files=False)
+    val = task.df[task.df.official_ood == "val"]
+    path = tmp_path / "x_val.csv.gz"
+    val[["file_name"]].assign(predicted=val.category, detector_confidence=0.5).to_csv(path, index=False)
+    scores, n, splits = verify.rescore(path)
+    assert scores["per_image"] == 1.0
+    assert 0.99 < scores["per_burst"] < 1.0        # a few bursts hold two species; the vote picks one
+    assert n == len(val) and ("official_ood", "val") in splits
+    monkeypatch.setattr(verify, "PREDICTIONS", tmp_path)
+    assert verify.main() == 0                      # nothing recorded for "x" is not a failure
