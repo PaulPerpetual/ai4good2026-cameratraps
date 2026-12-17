@@ -74,6 +74,8 @@ The ResNet-50 scores are included for comparison only.
 
 Optional tests run with `uv run pytest tests -q`.
 
+Appendix only: the target-camera label study (Section 4.5, Appendix B) is not part of the final method; `uv run python experiments/new_camera/verify.py` checks its numbers ([details](experiments/new_camera/)).
+
 ## Reproduce from scratch
 
 After setup, run the final pipeline from the original photos and the included
